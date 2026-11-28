@@ -1,0 +1,562 @@
+From 0629bcba618a13909240738557ca30dba300a6c0 Mon Sep 17 00:00:00 2001
+From: OneKVM <dev@onekvm.org>
+Date: Sun, 29 Nov 2026 01:48:43 +0800
+Subject: [PATCH 1/2] Use short OneKVM userdata transactions
+Upstream-Status: Inappropriate [OneKVM userdata broker integration]
+
+---
+ client/internal/profilemanager/config.go      |   5 +-
+ client/internal/profilemanager/prefs.go       |   2 +-
+ .../internal/profilemanager/profilemanager.go |   7 +-
+ client/internal/profilemanager/service.go     | 113 ++++--------------
+ client/internal/profilemanager/state.go       |   3 +-
+ client/internal/statemanager/store.go         |  11 +-
+ util/file.go                                  |  61 ++++++----
+ util/onekvm_userdata.go                       |  86 +++++++++++++
+ util/onekvm_userdata_linux.go                 |  32 +++++
+ util/onekvm_userdata_other.go                 |   7 ++
+ 10 files changed, 208 insertions(+), 119 deletions(-)
+ create mode 100644 util/onekvm_userdata.go
+ create mode 100644 util/onekvm_userdata_linux.go
+ create mode 100644 util/onekvm_userdata_other.go
+
+diff --git a/client/internal/profilemanager/config.go b/client/internal/profilemanager/config.go
+index 3d378a9e6..e3fddd5c3 100644
+--- a/client/internal/profilemanager/config.go
++++ b/client/internal/profilemanager/config.go
+@@ -258,7 +258,7 @@ func getConfigDir() (string, error) {
+ 	// Under sudo this is the invoking user's directory and strictly read-only:
+ 	// anything root creates in it would be root-owned and break the user's own
+ 	// runs. Reads of a missing directory fall through to defaults.
+-	if sudoActive() {
++	if sudoActive() || os.Getenv("ONEKVM_EXTENSION_ID") == "netbird" {
+ 		return configDir, nil
+ 	}
+ 	if err := os.MkdirAll(configDir, 0o755); err != nil {
+@@ -294,6 +294,9 @@ func getConfigDirForUser(username string) (string, error) {
+ 	username = sanitizeProfileName(username)
+ 
+ 	configDir := filepath.Join(DefaultConfigPathDir, username)
++	if os.Getenv("ONEKVM_EXTENSION_ID") == "netbird" {
++		return configDir, nil
++	}
+ 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+ 		if err := os.MkdirAll(configDir, 0700); err != nil {
+ 			return "", err
+diff --git a/client/internal/profilemanager/prefs.go b/client/internal/profilemanager/prefs.go
+index 5613b0be3..ccd570471 100644
+--- a/client/internal/profilemanager/prefs.go
++++ b/client/internal/profilemanager/prefs.go
+@@ -103,7 +103,7 @@ func (p *Prefs) Remove(namespace string) error {
+ func removePrefsFile(path string) error {
+ 	prefsMu.Lock()
+ 	defer prefsMu.Unlock()
+-	return os.Remove(path)
++	return util.RemoveJson(path)
+ }
+ 
+ func readPrefsFile(path string) (map[string]json.RawMessage, error) {
+diff --git a/client/internal/profilemanager/profilemanager.go b/client/internal/profilemanager/profilemanager.go
+index d2ed92bc5..1e63dfa26 100644
+--- a/client/internal/profilemanager/profilemanager.go
++++ b/client/internal/profilemanager/profilemanager.go
+@@ -1,6 +1,7 @@
+ package profilemanager
+ 
+ import (
++	"context"
+ 	"fmt"
+ 	"os"
+ 	"path/filepath"
+@@ -9,6 +10,8 @@ import (
+ 	"unicode"
+ 
+ 	log "github.com/sirupsen/logrus"
++
++	"github.com/netbirdio/netbird/util"
+ )
+ 
+ const (
+@@ -129,7 +132,7 @@ func (pm *ProfileManager) getActiveProfileState() ID {
+ 	if err != nil {
+ 		if !os.IsNotExist(err) {
+ 			log.Warnf("failed to read active profile state: %v", err)
+-		} else if !sudoActive() {
++		} else if !sudoActive() && os.Getenv("ONEKVM_EXTENSION_ID") != "netbird" {
+ 			if err := pm.setActiveProfileState(defaultProfileName); err != nil {
+ 				log.Warnf("failed to set default profile state: %v", err)
+ 			}
+@@ -162,7 +165,7 @@ func (pm *ProfileManager) setActiveProfileState(id ID) error {
+ 
+ 	statePath := filepath.Join(configDir, activeProfileStateFilename)
+ 
+-	err = os.WriteFile(statePath, []byte(id), 0600)
++	err = util.WriteBytesWithRestrictedPermission(context.Background(), statePath, []byte(id))
+ 	if err != nil {
+ 		return fmt.Errorf("failed to write active profile state: %w", err)
+ 	}
+diff --git a/client/internal/profilemanager/service.go b/client/internal/profilemanager/service.go
+index e58f421fd..a06662950 100644
+--- a/client/internal/profilemanager/service.go
++++ b/client/internal/profilemanager/service.go
+@@ -5,7 +5,6 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+-	"io"
+ 	"os"
+ 	"path/filepath"
+ 	"runtime"
+@@ -140,60 +139,23 @@ func NewServiceManagerWithProfilesDir(defaultConfigPath string, profilesDir stri
+ }
+ 
+ func (s *ServiceManager) CopyDefaultProfileIfNotExists() (bool, error) {
+-
+-	if err := os.MkdirAll(DefaultConfigPathDir, 0600); err != nil {
+-		return false, fmt.Errorf("failed to create default config path directory: %w", err)
+-	}
+-
+-	// check if default profile exists
+-	if _, err := os.Stat(DefaultConfigPath); !os.IsNotExist(err) {
+-		// default profile already exists
+-		log.Debugf("default profile already exists at %s, skipping copy", DefaultConfigPath)
++	if _, err := os.Stat(DefaultConfigPath); err == nil {
+ 		return false, nil
++	} else if !os.IsNotExist(err) {
++		return false, err
+ 	}
+ 
+-	// check old default profile
+-	if _, err := os.Stat(oldDefaultConfigPath); os.IsNotExist(err) {
+-		// old default profile does not exist, nothing to copy
++	data, err := os.ReadFile(oldDefaultConfigPath)
++	if os.IsNotExist(err) {
+ 		return false, ErrorOldDefaultConfigNotFound
+ 	}
+-
+-	// copy old default profile to new location
+-	if err := copyFile(oldDefaultConfigPath, DefaultConfigPath, 0600); err != nil {
+-		return false, fmt.Errorf("copy default profile from %s to %s: %w", oldDefaultConfigPath, DefaultConfigPath, err)
+-	}
+-
+-	// set permissions for the new default profile
+-	if err := os.Chmod(DefaultConfigPath, 0600); err != nil {
+-		log.Warnf("failed to set permissions for default profile: %v", err)
+-	}
+-
+-	return true, nil
+-}
+-
+-// copyFile copies the contents of src to dst and sets dst's file mode to perm.
+-func copyFile(src, dst string, perm os.FileMode) error {
+-	in, err := os.Open(src)
+-	if err != nil {
+-		return fmt.Errorf("open source file %s: %w", src, err)
+-	}
+-	defer in.Close()
+-
+-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+ 	if err != nil {
+-		return fmt.Errorf("open target file %s: %w", dst, err)
++		return false, fmt.Errorf("read old default profile: %w", err)
+ 	}
+-	defer func() {
+-		if cerr := out.Close(); cerr != nil && err == nil {
+-			err = cerr
+-		}
+-	}()
+-
+-	if _, err := io.Copy(out, in); err != nil {
+-		return fmt.Errorf("copy data to %s: %w", dst, err)
++	if err := util.WriteBytesWithRestrictedPermission(context.Background(), DefaultConfigPath, data); err != nil {
++		return false, fmt.Errorf("copy old default profile: %w", err)
+ 	}
+-
+-	return nil
++	return true, nil
+ }
+ 
+ func (s *ServiceManager) CreateDefaultProfile() error {
+@@ -210,51 +172,25 @@ func (s *ServiceManager) CreateDefaultProfile() error {
+ }
+ 
+ func (s *ServiceManager) GetActiveProfileState() (*ActiveProfileState, error) {
+-	if err := s.setDefaultActiveState(); err != nil {
+-		return nil, fmt.Errorf("failed to set default active profile state: %w", err)
+-	}
+-	var activeProfile ActiveProfileState
+-	if _, err := util.ReadJson(ActiveProfileStatePath, &activeProfile); err != nil {
+-		if errors.Is(err, os.ErrNotExist) {
+-			if err := s.SetActiveProfileStateToDefault(); err != nil {
+-				return nil, fmt.Errorf("failed to set active profile to default: %w", err)
+-			}
+-			return &ActiveProfileState{
+-				ID:       defaultProfileName,
+-				Username: "",
+-			}, nil
+-		} else {
+-			return nil, fmt.Errorf("failed to read active profile state: %w", err)
+-		}
+-	}
+-
+-	if activeProfile.ID == "" {
++	activeProfile, err := readActiveProfileState()
++	if errors.Is(err, os.ErrNotExist) {
+ 		if err := s.SetActiveProfileStateToDefault(); err != nil {
+ 			return nil, fmt.Errorf("failed to set active profile to default: %w", err)
+ 		}
+-		return &ActiveProfileState{
+-			ID:       defaultProfileName,
+-			Username: "",
+-		}, nil
++		return &ActiveProfileState{ID: defaultProfileName}, nil
+ 	}
+-
+-	return &activeProfile, nil
+-
++	return activeProfile, err
+ }
+ 
+-func (s *ServiceManager) setDefaultActiveState() error {
+-	_, err := os.Stat(ActiveProfileStatePath)
+-	if err != nil {
+-		if os.IsNotExist(err) {
+-			if err := s.SetActiveProfileStateToDefault(); err != nil {
+-				return fmt.Errorf("failed to set active profile to default: %w", err)
+-			}
+-		} else {
+-			return fmt.Errorf("failed to stat active profile state path %s: %w", ActiveProfileStatePath, err)
+-		}
++func readActiveProfileState() (*ActiveProfileState, error) {
++	var activeProfile ActiveProfileState
++	if _, err := util.ReadJson(ActiveProfileStatePath, &activeProfile); err != nil {
++		return nil, fmt.Errorf("failed to read active profile state: %w", err)
+ 	}
+-
+-	return nil
++	if activeProfile.ID == "" {
++		return nil, os.ErrNotExist
++	}
++	return &activeProfile, nil
+ }
+ 
+ func (s *ServiceManager) SetActiveProfileState(a *ActiveProfileState) error {
+@@ -433,7 +369,7 @@ func (s *ServiceManager) RemoveProfile(id ID, username string) error {
+ 	}
+ 
+ 	stateFile := filepath.Join(filepath.Dir(target.Path), id.String()+".state.json")
+-	if err := os.Remove(stateFile); err != nil && !os.IsNotExist(err) {
++	if err := util.RemoveJson(stateFile); err != nil {
+ 		log.Warnf("failed to remove profile state file %s: %v", stateFile, err)
+ 	}
+ 
+@@ -460,7 +396,10 @@ func (s *ServiceManager) GetStatePath() string {
+ 
+ 	defaultStatePath := filepath.Join(DefaultConfigPathDir, "state.json")
+ 
+-	activeProf, err := s.GetActiveProfileState()
++	activeProf, err := readActiveProfileState()
++	if errors.Is(err, os.ErrNotExist) {
++		return defaultStatePath
++	}
+ 	if err != nil {
+ 		if errors.Is(err, syscall.ENOSYS) {
+ 			log.Debugf("active profile state unavailable on this platform: %v", err)
+diff --git a/client/internal/profilemanager/state.go b/client/internal/profilemanager/state.go
+index 81e6c085f..bf417f5a2 100644
+--- a/client/internal/profilemanager/state.go
++++ b/client/internal/profilemanager/state.go
+@@ -114,7 +114,7 @@ func (pm *ProfileManager) RemoveProfileState(profileName string) error {
+ 	}
+ 
+ 	stateFile := filepath.Join(configDir, profileName+".state.json")
+-	if err := os.Remove(stateFile); err != nil && !os.IsNotExist(err) {
++	if err := util.RemoveJson(stateFile); err != nil {
+ 		return fmt.Errorf("remove profile state: %w", err)
+ 	}
+ 
+diff --git a/client/internal/statemanager/store.go b/client/internal/statemanager/store.go
+index fffa38396..849a79fc7 100644
+--- a/client/internal/statemanager/store.go
++++ b/client/internal/statemanager/store.go
+@@ -62,6 +62,13 @@ func (f *fileStore) load(deleteCorrupt bool) (map[string]json.RawMessage, error)
+ }
+ 
+ func (f *fileStore) save(ctx context.Context, data []byte) error {
++	previous, err := os.ReadFile(f.path)
++	if err != nil && !errors.Is(err, fs.ErrNotExist) {
++		return fmt.Errorf("read previous state: %w", err)
++	}
++	if err == nil && bytes.Equal(previous, data) {
++		return nil
++	}
+ 	return util.WriteBytesWithRestrictedPermission(ctx, f.path, data)
+ }
+ 
+@@ -74,7 +81,9 @@ func (f *fileStore) handleCorrupted(deleteCorrupt bool) {
+ 	log.Warn("State file appears to be corrupted, attempting to back it up")
+ 
+ 	backupPath := fmt.Sprintf("%s.corrupted.%d", f.path, time.Now().UnixNano())
+-	if err := os.Rename(f.path, backupPath); err != nil {
++	if err := util.WithOneKVMUserdataWrite(context.Background(), f.path, func() error {
++		return os.Rename(f.path, backupPath)
++	}); err != nil {
+ 		log.Errorf("Failed to backup corrupted state file: %v", err)
+ 		return
+ 	}
+diff --git a/util/file.go b/util/file.go
+index 4eb2f3ece..b4444e9e3 100644
+--- a/util/file.go
++++ b/util/file.go
+@@ -17,6 +17,12 @@ import (
+ )
+ 
+ func WriteBytesWithRestrictedPermission(ctx context.Context, file string, bs []byte) error {
++	return WithOneKVMUserdataWrite(ctx, file, func() error {
++		return writeRestrictedBytes(ctx, file, bs)
++	})
++}
++
++func writeRestrictedBytes(ctx context.Context, file string, bs []byte) error {
+ 	configDir, configFileName, err := prepareConfigFileDir(file)
+ 	if err != nil {
+ 		return fmt.Errorf("prepare config file dir: %w", err)
+@@ -31,28 +37,23 @@ func WriteBytesWithRestrictedPermission(ctx context.Context, file string, bs []b
+ 
+ // WriteJsonWithRestrictedPermission writes JSON config object to a file. Enforces permission on the parent directory
+ func WriteJsonWithRestrictedPermission(ctx context.Context, file string, obj interface{}) error {
+-	configDir, configFileName, err := prepareConfigFileDir(file)
+-	if err != nil {
+-		return err
+-	}
+-
+-	err = EnforcePermission(file)
++	bs, err := json.MarshalIndent(obj, "", "    ")
+ 	if err != nil {
+-		return err
++		return fmt.Errorf("marshal: %w", err)
+ 	}
+-
+-	return writeJson(ctx, file, obj, configDir, configFileName)
++	return WriteBytesWithRestrictedPermission(ctx, file, bs)
+ }
+ 
+ // WriteJson writes JSON config object to a file creating parent directories if required
+ // The output JSON is pretty-formatted
+ func WriteJson(ctx context.Context, file string, obj interface{}) error {
+-	configDir, configFileName, err := prepareConfigFileDir(file)
+-	if err != nil {
+-		return err
+-	}
+-
+-	return writeJson(ctx, file, obj, configDir, configFileName)
++	return WithOneKVMUserdataWrite(ctx, file, func() error {
++		configDir, configFileName, err := prepareConfigFileDir(file)
++		if err != nil {
++			return err
++		}
++		return writeJson(ctx, file, obj, configDir, configFileName)
++	})
+ }
+ 
+ // DirectWriteJson writes JSON config object to a file creating parent directories if required without creating a temporary file
+@@ -133,6 +134,14 @@ func writeBytes(ctx context.Context, file string, configDir string, configFileNa
+ 	}
+ 
+ 	tempFileName := tempFile.Name()
++	defer os.Remove(tempFileName)
++
++	if oneKVMUserdata(file) {
++		if err := preserveUserdataMetadata(file, tempFile); err != nil {
++			_ = tempFile.Close()
++			return fmt.Errorf("preserve userdata metadata: %w", err)
++		}
++	}
+ 
+ 	if deadline, ok := ctx.Deadline(); ok {
+ 		if err := tempFile.SetDeadline(deadline); err != nil && !errors.Is(err, os.ErrNoDeadline) {
+@@ -150,13 +159,6 @@ func writeBytes(ctx context.Context, file string, configDir string, configFileNa
+ 		return fmt.Errorf("close %s: %w", tempFileName, err)
+ 	}
+ 
+-	defer func() {
+-		_, err = os.Stat(tempFileName)
+-		if err == nil {
+-			os.Remove(tempFileName)
+-		}
+-	}()
+-
+ 	// Check context again
+ 	if ctx.Err() != nil {
+ 		return fmt.Errorf("after temp file: %w", ctx.Err())
+@@ -217,12 +219,21 @@ func ReadJson(file string, res interface{}) (interface{}, error) {
+ // RemoveJson removes the specified JSON file if it exists
+ func RemoveJson(file string) error {
+ 	// Check if the file exists
+-	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+-		return nil // File does not exist, nothing to remove
++	if _, err := os.Lstat(file); err != nil {
++		if errors.Is(err, os.ErrNotExist) {
++			return nil
++		}
++		return err
+ 	}
+ 
+ 	// Attempt to remove the file
+-	if err := os.Remove(file); err != nil {
++	if err := WithOneKVMUserdataWrite(context.Background(), file, func() error {
++		err := os.Remove(file)
++		if errors.Is(err, os.ErrNotExist) {
++			return nil
++		}
++		return err
++	}); err != nil {
+ 		return fmt.Errorf("failed to remove JSON file %s: %w", file, err)
+ 	}
+ 
+diff --git a/util/onekvm_userdata.go b/util/onekvm_userdata.go
+new file mode 100644
+index 000000000..3a5bc3519
+--- /dev/null
++++ b/util/onekvm_userdata.go
+@@ -0,0 +1,86 @@
++package util
++
++import (
++	"bufio"
++	"context"
++	"errors"
++	"fmt"
++	"net"
++	"os"
++	"path/filepath"
++	"runtime"
++	"strings"
++	"time"
++)
++
++const oneKVMWriteSocket = "/run/onekvm/extension-userdata-write.sock"
++
++func oneKVMUserdata(path string) bool {
++	root := os.Getenv("ONEKVM_EXTENSION_DATA")
++	return runtime.GOOS == "linux" && os.Getenv("ONEKVM_EXTENSION_ID") == "netbird" &&
++		filepath.IsAbs(root) && filepath.IsAbs(path) &&
++		filepath.Clean(root) != filepath.Clean(path) &&
++		strings.HasPrefix(filepath.Clean(path), filepath.Clean(root)+string(os.PathSeparator))
++}
++
++// WithOneKVMUserdataWrite scopes the host's write grant to the actual file
++// operation. In particular, no authentication attempt or reconnect holds a
++// grant while waiting for the management server.
++func WithOneKVMUserdataWrite(ctx context.Context, path string, save func() error) error {
++	if !oneKVMUserdata(path) {
++		return save()
++	}
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++
++	dialer := net.Dialer{Timeout: 15 * time.Second}
++	conn, err := dialer.DialContext(ctx, "unix", oneKVMWriteSocket)
++	if err != nil {
++		return fmt.Errorf("open userdata write transaction: %w", err)
++	}
++	defer conn.Close()
++	unix := conn.(*net.UnixConn)
++	reader := bufio.NewReaderSize(conn, 128)
++	acknowledge := func() error {
++		line, err := reader.ReadSlice('\n')
++		if err != nil {
++			return err
++		}
++		if string(line) != "ok\n" {
++			return fmt.Errorf("host replied %q", line)
++		}
++		return nil
++	}
++	setDeadline := func() error {
++		deadline := time.Now().Add(15 * time.Second)
++		if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
++			deadline = limit
++		}
++		return conn.SetDeadline(deadline)
++	}
++	if err := setDeadline(); err != nil {
++		return fmt.Errorf("set userdata write deadline: %w", err)
++	}
++	if _, err := conn.Write([]byte{'W'}); err != nil {
++		return fmt.Errorf("request userdata write transaction: %w", err)
++	}
++	if err := acknowledge(); err != nil {
++		return fmt.Errorf("grant userdata write transaction: %w", err)
++	}
++
++	saveErr := ctx.Err()
++	if saveErr == nil {
++		saveErr = save()
++	}
++	if err := unix.CloseWrite(); err != nil {
++		return errors.Join(saveErr, fmt.Errorf("release userdata write transaction: %w", err))
++	}
++	if err := setDeadline(); err != nil {
++		return errors.Join(saveErr, fmt.Errorf("set userdata release deadline: %w", err))
++	}
++	if err := acknowledge(); err != nil {
++		return errors.Join(saveErr, fmt.Errorf("finish userdata write transaction: %w", err))
++	}
++	return saveErr
++}
+diff --git a/util/onekvm_userdata_linux.go b/util/onekvm_userdata_linux.go
+new file mode 100644
+index 000000000..531f4914f
+--- /dev/null
++++ b/util/onekvm_userdata_linux.go
+@@ -0,0 +1,32 @@
++package util
++
++import (
++	"fmt"
++	"os"
++	"syscall"
++)
++
++func preserveUserdataMetadata(path string, replacement *os.File) error {
++	info, err := os.Lstat(path)
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	if !info.Mode().IsRegular() {
++		return fmt.Errorf("%s is not a regular file", path)
++	}
++	current, err := replacement.Stat()
++	if err != nil {
++		return err
++	}
++	wanted := info.Sys().(*syscall.Stat_t)
++	actual := current.Sys().(*syscall.Stat_t)
++	if wanted.Uid != actual.Uid || wanted.Gid != actual.Gid {
++		if err := replacement.Chown(int(wanted.Uid), int(wanted.Gid)); err != nil {
++			return err
++		}
++	}
++	return replacement.Chmod(info.Mode())
++}
+diff --git a/util/onekvm_userdata_other.go b/util/onekvm_userdata_other.go
+new file mode 100644
+index 000000000..d0bc5bd01
+--- /dev/null
++++ b/util/onekvm_userdata_other.go
+@@ -0,0 +1,7 @@
++//go:build !linux
++
++package util
++
++import "os"
++
++func preserveUserdataMetadata(_ string, _ *os.File) error { return nil }
+-- 
+2.47.3
+

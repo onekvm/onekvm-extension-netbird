@@ -1,5 +1,5 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "id": "netbird",
   "i18n": {
     "default": {
@@ -20,6 +20,12 @@
   "architecture": "@ARCH@",
   "kind": "network",
   "entrypoint": "bin/onekvm-netbird-controller",
+  "controller": {
+    "runtime": "executable",
+    "entrypoint": "bin/onekvm-netbird-controller",
+    "arguments": ["--controller"],
+    "timeout_seconds": 25
+  },
   "runtime_identity": "dedicated",
   "kernel_modules": [
     "wireguard",
@@ -27,7 +33,8 @@
   ],
   "permissions": [
     "network",
-    "network-admin"
+    "network-admin",
+    "storage-transaction-write"
   ],
   "capabilities": [],
   "services": [
@@ -63,43 +70,11 @@
     }
   },
   "methods": [
-    {
-      "name": "status",
-      "command": [
-        "bin/onekvm-netbird-controller",
-        "status"
-      ]
-    },
-    {
-      "name": "connect",
-      "command": [
-        "bin/onekvm-netbird-controller",
-        "connect"
-      ]
-    },
-    {
-      "name": "connect_key",
-      "command": [
-        "bin/onekvm-netbird-controller",
-        "connect-key"
-      ]
-    },
-    {
-      "name": "disconnect",
-      "command": [
-        "bin/onekvm-netbird-controller",
-        "disconnect"
-      ],
-      "timeout_seconds": 25
-    },
-    {
-      "name": "logout",
-      "command": [
-        "bin/onekvm-netbird-controller",
-        "logout"
-      ],
-      "timeout_seconds": 20
-    }
+    {"name": "status"},
+    {"name": "connect"},
+    {"name": "connect_key"},
+    {"name": "disconnect"},
+    {"name": "logout"}
   ],
   "settings_schema": {
     "type": "object",
@@ -173,7 +148,7 @@
       "bin/onekvm-netbird-controller",
       "--health"
     ],
-    "timeout_seconds": 5
+    "timeout_seconds": 25
   },
   "contributions": [
     {

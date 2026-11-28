@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -241,12 +242,6 @@ int RunCommandAndLinger(std::vector<std::string> arguments,
 
 bool SetStateDirectory(std::string &error) {
   const std::string data = DataPath();
-  std::error_code filesystem_error;
-  std::filesystem::create_directories(data, filesystem_error);
-  if (filesystem_error) {
-    error = "create NetBird state directory: " + filesystem_error.message();
-    return false;
-  }
   if (setenv("NB_STATE_DIR", data.c_str(), 1) != 0) {
     error = "set NB_STATE_DIR: " + std::string(std::strerror(errno));
     return false;
@@ -263,7 +258,7 @@ std::vector<std::string> CLI() {
   return {Executable("netbird"),
           "--config=" + data + "/default.json",
           "--daemon-addr=unix://" + SocketPath() + "/netbird.sock",
-          "--log-file=" + data + "/client.log"};
+          "--log-file=console"};
 }
 
 void AddConnectionArguments(std::vector<std::string> &arguments,
@@ -411,7 +406,7 @@ json_object *ReadDaemonStatus(std::string &error) {
 std::string OAuthOutputURL() {
   std::string output;
   std::string ignored;
-  if (!ReadFile(DataPath() + "/oauth-output", true, output, ignored))
+  if (!ReadFile(SocketPath() + "/oauth-output", true, output, ignored))
     return {};
   const std::string_view marker = "Use this URL to log in:";
   const std::size_t marker_position = output.rfind(marker);
@@ -432,7 +427,7 @@ std::string OAuthOutputURL() {
 
 std::string OAuthOutputCode() {
   std::string output, ignored;
-  if (!ReadFile(DataPath() + "/oauth-output", true, output, ignored)) return {};
+  if (!ReadFile(SocketPath() + "/oauth-output", true, output, ignored)) return {};
   constexpr std::string_view marker = "and enter the code ";
   const auto position = output.rfind(marker);
   const auto login = output.rfind("Use this URL to log in:");
@@ -444,16 +439,72 @@ std::string OAuthOutputCode() {
   return output.substr(begin, end - begin);
 }
 
-void PrintJSON(json_object *response) {
+void PrintJSON(json_object *response, bool wrap) {
+  if (wrap) {
+    json_object *plan = json_object_new_object();
+    json_object_object_add(plan, "response", response);
+    response = plan;
+  }
   std::cout << json_object_to_json_string_ext(response, JSON_C_TO_STRING_PLAIN)
             << '\n';
   json_object_put(response);
 }
 
-void PrintStatus() {
+int Invoke(std::string_view method, bool wrap, std::string &error);
+
+int Controller(std::string &error) {
+  const std::string input(std::istreambuf_iterator<char>(std::cin), {});
+  json_object *request = ParseJSON(input, error);
+  if (request == nullptr)
+    return 1;
+  const std::string event = ObjectString(request, "event");
+  const bool enabled = ObjectBool(request, "enabled");
+  const std::string id = ObjectString(request, "extension_id");
+  const std::string method = ObjectString(request, "method");
+  json_object_put(request);
+  if (id == "netbird" && event == "invoke")
+    return Invoke(method, true, error);
+  if (id != "netbird" || (event != "enable" && event != "disable" &&
+                          event != "reconcile" && event != "config_changed")) {
+    error = "unsupported NetBird lifecycle event";
+    return 1;
+  }
+  if (!enabled || event == "disable") {
+    std::cout << R"({"actions":[{"type":"remove","name":"netbird"}]})" << '\n';
+    return 0;
+  }
+  std::cout << R"({"actions":[)";
+  if (event == "config_changed")
+    std::cout << R"({"type":"remove","name":"netbird"},)";
+  std::cout << R"({"type":"ensure","name":"netbird","command":["bin/onekvm-netbird-controller","--service"],"restart":"on-failure"},)"
+               R"({"type":"exec","name":"ready","command":["bin/onekvm-netbird-controller","--health"],"timeout_seconds":25}]})"
+            << '\n';
+  return 0;
+}
+
+bool CheckHealth(std::string &error) {
+  Settings settings;
+  if (!LoadSettings(true, settings, error) || !RuntimeReady(error))
+    return false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(18);
+  do {
+    error.clear();
+    if (json_object *status = ReadDaemonStatus(error)) {
+      const bool ready = !ObjectString(status, "status").empty();
+      json_object_put(status);
+      if (ready)
+        return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  } while (std::chrono::steady_clock::now() < deadline);
+  if (error.empty())
+    error = "NetBird daemon is not ready";
+  return false;
+}
+
+void PrintStatus(bool wrap) {
   std::string state_error;
-  const bool state_ready = SetStateDirectory(state_error);
-  json_object *status = state_ready ? ReadDaemonStatus(state_error) : nullptr;
+  json_object *status = ReadDaemonStatus(state_error);
   json_object *response = json_object_new_object();
   json_object_object_add(response, "online",
                          json_object_new_boolean(status != nullptr));
@@ -491,41 +542,41 @@ void PrintStatus() {
   json_object_object_add(response, "authCode", json_object_new_string(auth_code.c_str()));
   if (status != nullptr)
     json_object_put(status);
-  PrintJSON(response);
+  PrintJSON(response, wrap);
 }
 
-bool WriteSecret(const std::string &path, const std::string &secret,
-                 std::string &error) {
-  const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
-                      0600);
+int OpenSetupKey(std::string_view secret, std::string &error) {
+  // The NetBird CLI opens this through /proc/self/fd after exec. The
+  // descriptor is private to that attempt and disappears even on cancellation.
+  const int fd = memfd_create("netbird-setup-key", 0);
   if (fd < 0) {
     error = "open setup-key file: " + std::string(std::strerror(errno));
-    return false;
+    return -1;
   }
-  std::string_view remaining(secret);
-  while (!remaining.empty()) {
-    const ssize_t written = write(fd, remaining.data(), remaining.size());
+  if (fchmod(fd, 0600) != 0) {
+    error = "protect setup-key file: " + std::string(std::strerror(errno));
+    close(fd);
+    return -1;
+  }
+  while (!secret.empty()) {
+    const ssize_t written = write(fd, secret.data(), secret.size());
     if (written < 0 && errno == EINTR)
       continue;
     if (written <= 0) {
       error = "write setup-key file: " + std::string(std::strerror(errno));
       close(fd);
-      return false;
+      return -1;
     }
-    remaining.remove_prefix(static_cast<std::size_t>(written));
+    secret.remove_prefix(static_cast<std::size_t>(written));
   }
-  if (close(fd) != 0) {
-    error = "close setup-key file: " + std::string(std::strerror(errno));
-    return false;
-  }
-  return true;
+  return fd;
 }
 
 int Run(std::string &error);
 int Apply(std::string &error);
 int RunOAuth(std::string &error);
 
-std::string OAuthWantedPath() { return DataPath() + "/oauth-wanted"; }
+std::string OAuthWantedPath() { return SocketPath() + "/oauth-wanted"; }
 
 std::string ReadOAuthWanted() {
   std::string data;
@@ -540,7 +591,7 @@ std::string ReadOAuthWanted() {
 
 void WriteOAuthState(const std::string &token, const std::string &state,
                      std::int64_t expires_at, std::string_view deadline_url) {
-  const std::string path = DataPath() + "/oauth-state";
+  const std::string path = SocketPath() + "/oauth-state";
   const std::string temp = path + "." + std::to_string(getpid());
   {
     std::ofstream output(temp, std::ios::trunc);
@@ -555,7 +606,7 @@ AuthorizationState ReadAuthorization(bool connected) {
   if (connected) return {"idle", ""};
   const std::string token = ReadOAuthWanted();
   if (token.empty()) return {"idle", ""};
-  std::ifstream input(DataPath() + "/oauth-state");
+  std::ifstream input(SocketPath() + "/oauth-state");
   std::string owner, state;
   std::getline(input, owner);
   std::getline(input, state);
@@ -576,7 +627,7 @@ AuthorizationState ReadAuthorization(bool connected) {
 
 std::string OAuthFailure() {
   std::string output, ignored;
-  ReadFile(DataPath() + "/oauth-output", true, output, ignored);
+  ReadFile(SocketPath() + "/oauth-output", true, output, ignored);
   for (char &ch : output) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   // WaitSSOLogin's deadline comes from the IdP device-code window, not a
   // controller timer. Other RPC/network deadlines do not prove code expiry.
@@ -602,7 +653,7 @@ void NotifyScreen() {
 
 void RemoveOAuthOutput() {
   std::error_code ignored;
-  std::filesystem::remove(DataPath() + "/oauth-output", ignored);
+  std::filesystem::remove(SocketPath() + "/oauth-output", ignored);
 }
 
 void RemoveOAuthWanted() {
@@ -639,7 +690,7 @@ pid_t Spawn(int (*fn)(std::string &), std::string &error) {
   return pid;
 }
 
-int Connect(std::string &error, bool use_key = false) {
+int Connect(std::string &error, bool use_key, bool wrap) {
   if (!RuntimeReady(error)) return 1;
   if (use_key) {
     Settings settings;
@@ -649,16 +700,14 @@ int Connect(std::string &error, bool use_key = false) {
       return 1;
     }
   }
-  if (!SetStateDirectory(error))
-    return 1;
-  events::AuthorizationLock lock(DataPath());
+  events::AuthorizationLock lock(SocketPath());
   if (lock.fd < 0) { error = "lock authorization request"; return 1; }
   const auto authorization = ReadAuthorization(false);
   if (authorization.state == "starting" || authorization.state == "pending" || authorization.state == "connecting") {
     json_object *response = json_object_new_object();
     json_object_object_add(response, "started", json_object_new_boolean(0));
     json_object_object_add(response, "alreadyPending", json_object_new_boolean(1));
-    PrintJSON(response);
+    PrintJSON(response, wrap);
     return 0;
   }
   const std::string pending = OAuthWantedPath() + "." + std::to_string(getpid());
@@ -676,13 +725,13 @@ int Connect(std::string &error, bool use_key = false) {
   }
   json_object *response = json_object_new_object();
   json_object_object_add(response, "started", json_object_new_boolean(1));
-  PrintJSON(response);
+  PrintJSON(response, wrap);
   return 0;
 }
 
 int RunNamed(std::string_view command, const char *key, bool value,
-             std::string &error) {
-  events::AuthorizationLock lock(DataPath());
+             bool wrap, std::string &error) {
+  events::AuthorizationLock lock(SocketPath());
   if (lock.fd < 0) { error = "lock authorization request"; return 1; }
   RemoveOAuthWanted();
   if (!SetStateDirectory(error) || !WaitForSocket(error))
@@ -698,8 +747,23 @@ int RunNamed(std::string_view command, const char *key, bool value,
   }
   json_object *response = json_object_new_object();
   json_object_object_add(response, key, json_object_new_boolean(value));
-  PrintJSON(response);
+  PrintJSON(response, wrap);
   return 0;
+}
+
+int Invoke(std::string_view method, bool wrap, std::string &error) {
+  if (method == "status") {
+    PrintStatus(wrap);
+    return 0;
+  }
+  if (method == "connect" || method == "connect_key" || method == "connect-key")
+    return Connect(error, method != "connect", wrap);
+  if (method == "disconnect")
+    return RunNamed("down", "connected", false, wrap, error);
+  if (method == "logout")
+    return RunNamed("deregister", "loggedOut", true, wrap, error);
+  error = "unsupported NetBird method";
+  return 1;
 }
 
 void StopChild(pid_t &pid) {
@@ -712,12 +776,12 @@ void StopChild(pid_t &pid) {
 
 int Service(std::string &error) {
   if (!RuntimeReady(error)) return 78; // EX_CONFIG: repair missing packages.
-  events::Watch watch(DataPath(), SocketPath());
+  events::Watch watch(SocketPath());
   events::AuthorizationDeadline deadline;
   if (!watch.valid() || deadline.fd < 0) { error = "create service event subscriptions"; return 1; }
   std::string oauth_token;
   {
-    events::AuthorizationLock lock(DataPath());
+    events::AuthorizationLock lock(SocketPath());
     if (lock.fd < 0) { error = "lock authorization recovery"; return 1; }
     oauth_token = ReadOAuthWanted();
     const auto previous = ReadAuthorization(false);
@@ -771,8 +835,10 @@ int Service(std::string &error) {
       if (ended == daemon) {
         daemon = -1;
         StopChild(oauth); StopChild(apply);
-        error = "daemon exited";
-        return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+        error = WIFEXITED(status)
+                    ? "daemon exited with status " + std::to_string(WEXITSTATUS(status))
+                    : "daemon exited on signal " + std::to_string(WTERMSIG(status));
+        return 1;
       }
       if (ended == apply) apply = -1;
       if (ended == oauth) {
@@ -825,7 +891,6 @@ int Run(std::string &error) {
     return 1;
   }
   std::vector<std::string> arguments = CLI();
-  arguments[3] = "--log-file=console";
   arguments.insert(arguments.end(),
                    {"service", "run", "--enable-json-socket",
                     "--json-socket=unix://" + SocketPath() +
@@ -841,13 +906,13 @@ int Apply(std::string &error) {
     return 0;
   if (!WaitForSocket(error))
     return 1;
-  const std::string secret_path = DataPath() + "/setup-key";
-  if (!WriteSecret(secret_path, settings.setup_key, error))
+  const int secret = OpenSetupKey(settings.setup_key, error);
+  if (secret < 0)
     return 1;
   std::vector<std::string> arguments = CLI();
   arguments.push_back("up");
   AddConnectionArguments(arguments, settings);
-  arguments.push_back("--setup-key-file=" + secret_path);
+  arguments.push_back("--setup-key-file=/proc/self/fd/" + std::to_string(secret));
   Exec(std::move(arguments));
 }
 
@@ -859,7 +924,7 @@ int RunOAuth(std::string &error) {
       !WaitForSocket(error))
     return 1;
   const int output_fd =
-      open((DataPath() + "/oauth-output").c_str(),
+      open((SocketPath() + "/oauth-output").c_str(),
            O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (output_fd < 0) {
     error = "open OAuth output: " + std::string(std::strerror(errno));
@@ -910,23 +975,13 @@ int main(int argc, char **argv) {
   const std::string_view command = argc >= 2 ? argv[1] : "--service";
   if (argc > 2) {
     error = "usage: onekvm-netbird-controller "
-            "[--service|status|connect|connect-key|disconnect|logout|--health|--run|--apply|--oauth]";
+            "[--controller|--service|status|connect|connect-key|disconnect|logout|--health|--run|--apply|--oauth]";
+  } else if (command == "--controller") {
+    result = Controller(error);
   } else if (command == "--service") {
     result = Service(error);
-  } else if (command == "status") {
-    PrintStatus();
-    result = 0;
-  } else if (command == "connect") {
-    result = Connect(error);
-  } else if (command == "connect-key") {
-    result = Connect(error, true);
-  } else if (command == "disconnect") {
-    result = RunNamed("down", "connected", false, error);
-  } else if (command == "logout") {
-    result = RunNamed("deregister", "loggedOut", true, error);
   } else if (command == "--health") {
-    Settings settings;
-    result = LoadSettings(true, settings, error) && RuntimeReady(error) ? 0 : 1;
+    result = CheckHealth(error) ? 0 : 1;
   } else if (command == "--run") {
     result = Run(error);
   } else if (command == "--apply") {
@@ -934,8 +989,7 @@ int main(int argc, char **argv) {
   } else if (command == "--oauth") {
     result = RunOAuth(error);
   } else {
-    error = "usage: onekvm-netbird-controller "
-            "[--service|status|connect|connect-key|disconnect|logout|--health|--run|--apply|--oauth]";
+    result = Invoke(command, false, error);
   }
   if (result != 0)
     std::cerr << "onekvm-netbird-controller: " << error << '\n';

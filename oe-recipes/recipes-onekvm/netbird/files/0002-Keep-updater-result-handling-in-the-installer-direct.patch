@@ -1,0 +1,99 @@
+From 03ef86555aa18c03aee81e1e2398ce560d8f6de2 Mon Sep 17 00:00:00 2001
+From: OneKVM <dev@onekvm.org>
+Date: Sun, 29 Nov 2026 01:48:43 +0800
+Subject: [PATCH 2/2] Keep updater result handling in the installer directory
+Upstream-Status: Pending
+
+---
+ client/internal/updater/installer/result.go | 23 ++++++++++++---------
+ client/internal/updater/manager.go          |  8 ++++++-
+ client/server/updateresult.go               |  5 +++++
+ 3 files changed, 25 insertions(+), 11 deletions(-)
+
+diff --git a/client/internal/updater/installer/result.go b/client/internal/updater/installer/result.go
+index 55a0d8ac8..28a394cc7 100644
+--- a/client/internal/updater/installer/result.go
++++ b/client/internal/updater/installer/result.go
+@@ -31,10 +31,6 @@ type ResultHandler struct {
+ // NewResultHandler creates a new communicator with the given directory path
+ // The result file will be created as "result.json" in the specified directory
+ func NewResultHandler(installerDir string) *ResultHandler {
+-	// Create it if it doesn't exist
+-	// do not care if already exists
+-	_ = os.MkdirAll(installerDir, 0o700)
+-
+ 	rh := &ResultHandler{
+ 		resultFile: filepath.Join(installerDir, resultFile),
+ 	}
+@@ -43,14 +39,15 @@ func NewResultHandler(installerDir string) *ResultHandler {
+ 
+ func (rh *ResultHandler) GetErrorResultReason() string {
+ 	result, err := rh.tryReadResult()
+-	if err == nil && !result.Success {
+-		return result.Error
++	if err != nil {
++		if !os.IsNotExist(err) {
++			log.Warnf("failed to read result file: %v", err)
++		}
++		return ""
+ 	}
+-
+-	if err := rh.cleanup(); err != nil {
+-		log.Warnf("failed to cleanup result file: %v", err)
++	if !result.Success {
++		return result.Error
+ 	}
+-
+ 	return ""
+ }
+ 
+@@ -208,6 +205,12 @@ func (rh *ResultHandler) write(result Result) error {
+ }
+ 
+ func (rh *ResultHandler) cleanup() error {
++	if _, err := os.Lstat(rh.resultFile); err != nil {
++		if os.IsNotExist(err) {
++			return nil
++		}
++		return err
++	}
+ 	err := os.Remove(rh.resultFile)
+ 	if err != nil {
+ 		if os.IsNotExist(err) {
+diff --git a/client/internal/updater/manager.go b/client/internal/updater/manager.go
+index c730713d3..076606af5 100644
+--- a/client/internal/updater/manager.go
++++ b/client/internal/updater/manager.go
+@@ -564,6 +564,12 @@ func (m *Manager) shouldUpdate(updateVersion *v.Version, forceUpdate bool) bool
+ 
+ func (m *Manager) lastResultErrReason() string {
+ 	inst := installer.New()
+-	result := installer.NewResultHandler(inst.TempDir())
++	dir := inst.TempDir()
++	if dir == "" {
++		// The platform has no self-updater. A relative result.json in the
++		// service's working directory is unrelated to an installation.
++		return ""
++	}
++	result := installer.NewResultHandler(dir)
+ 	return result.GetErrorResultReason()
+ }
+diff --git a/client/server/updateresult.go b/client/server/updateresult.go
+index 8d1ef0e5f..22670f2f4 100644
+--- a/client/server/updateresult.go
++++ b/client/server/updateresult.go
+@@ -12,6 +12,11 @@ import (
+ func (s *Server) GetInstallerResult(ctx context.Context, _ *proto.InstallerResultRequest) (*proto.InstallerResultResponse, error) {
+ 	inst := installer.New()
+ 	dir := inst.TempDir()
++	if dir == "" {
++		return &proto.InstallerResultResponse{
++			ErrorMsg: "NetBird self-update is not supported on this platform",
++		}, nil
++	}
+ 
+ 	rh := installer.NewResultHandler(dir)
+ 	result, err := rh.Watch(ctx)
+-- 
+2.47.3
+

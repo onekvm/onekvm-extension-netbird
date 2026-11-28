@@ -20,6 +20,8 @@ ONEKVM_COMPONENT_SRCREV ??= ""
 SRC_URI = "\
     ${ONEKVM_COMPONENT_GIT_URI};name=extension;destsuffix=extension \
     git://github.com/netbirdio/netbird.git;protocol=https;nobranch=1;name=upstream;destsuffix=${GO_SRCURI_DESTSUFFIX} \
+    file://0001-Use-short-OneKVM-userdata-transactions.patch;patchdir=src/github.com/netbirdio/netbird \
+    file://0002-Keep-updater-result-handling-in-the-installer-direct.patch;patchdir=src/github.com/netbirdio/netbird \
 "
 SRCREV_extension = "${ONEKVM_COMPONENT_SRCREV}"
 SRCREV_upstream = "396976b8be081fbf0d3d959698352585e80618e3"

@@ -22,14 +22,14 @@ printf '%s' "$status_output" | grep -q '"daemonStatus"'
 
 connect_output=$(run_cli connect)
 printf '%s' "$connect_output" | grep -q '"started":true'
-grep -q . "$test_root/data/oauth-wanted"
+grep -q . "$test_root/sockets/oauth-wanted"
 
-printf '%s\nstarting\n' "$(cat "$test_root/data/oauth-wanted")" >"$test_root/data/oauth-state"
-printf '%s\n' 'Use this URL to log in:' 'https://login.example/activate and enter the code WXYZ-1234 to authenticate.' >"$test_root/data/oauth-output"
+printf '%s\nstarting\n' "$(cat "$test_root/sockets/oauth-wanted")" >"$test_root/sockets/oauth-state"
+printf '%s\n' 'Use this URL to log in:' 'https://login.example/activate and enter the code WXYZ-1234 to authenticate.' >"$test_root/sockets/oauth-output"
 status_output=$(run_cli status)
 printf '%s' "$status_output" | grep -q '"authState":"pending"'
 printf '%s' "$status_output" | grep -q '"authCode":"WXYZ-1234"'
-printf '%s\n' 'Use this URL to log in:' 'https://login.example/activate?user_code=NEW-CODE' >>"$test_root/data/oauth-output"
+printf '%s\n' 'Use this URL to log in:' 'https://login.example/activate?user_code=NEW-CODE' >>"$test_root/sockets/oauth-output"
 status_output=$(run_cli status)
 printf '%s' "$status_output" | grep -q '"authCode":""'
 connect_output=$(run_cli connect)
@@ -38,7 +38,7 @@ status_output=$(run_cli status)
 printf '%s' "$status_output" | grep -q '"authState":"pending"'
 printf '%s' "$status_output" | grep -q 'user_code=NEW-CODE'
 
-run_cli --health
+printf '%s\n' '{"extension_id":"netbird","event":"enable","enabled":true}' | run_cli --controller | grep -q '"name":"ready"'
 rm "$test_root/bin/netbird"
 if run_cli --health; then echo "missing runtime passed health" >&2; exit 1; fi
 result=0
