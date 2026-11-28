@@ -258,7 +258,8 @@ std::vector<std::string> CLI() {
   return {Executable("netbird"),
           "--config=" + data + "/default.json",
           "--daemon-addr=unix://" + SocketPath() + "/netbird.sock",
-          "--log-file=console"};
+          // NetBird login uses a file log path to select daemon RPC mode.
+          "--log-file=" + SocketPath() + "/client.log"};
 }
 
 void AddConnectionArguments(std::vector<std::string> &arguments,
@@ -891,6 +892,7 @@ int Run(std::string &error) {
     return 1;
   }
   std::vector<std::string> arguments = CLI();
+  arguments[3] = "--log-file=console";
   arguments.insert(arguments.end(),
                    {"service", "run", "--enable-json-socket",
                     "--json-socket=unix://" + SocketPath() +

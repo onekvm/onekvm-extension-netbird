@@ -51,6 +51,8 @@ def daemon():
 if 'service' in sys.argv or Path(sys.argv[0]).name=='tailscaled':daemon()
 elif 'status' in sys.argv:print(statefile.read_text())
 elif 'login' in sys.argv or 'up' in sys.argv:
+    if p=='netbird' and 'login' in sys.argv:
+        assert f'--log-file={sockets / "client.log"}' in sys.argv, 'login must select daemon mode'
     keyarg=next((arg for arg in sys.argv if arg.startswith('--setup-key-file=') or arg.startswith('--auth-key=file:')),None)
     if keyarg:
         secret_path=Path(keyarg.split('=',1)[1].removeprefix('file:'))
