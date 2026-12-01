@@ -73,13 +73,13 @@ class Watch {
  public:
   int files = -1, signals = -1;
   sigset_t previous{};
-  Watch(const std::string &data, const std::string &sockets) {
-    std::filesystem::create_directories(data);
-    std::filesystem::create_directories(sockets);
+  Watch(const std::string &sockets) {
+    std::error_code err;
+    std::filesystem::create_directories(sockets, err);
+    if (err) return;
     files = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     constexpr auto mask = IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_DELETE | IN_CREATE;
-    if (files >= 0 && (inotify_add_watch(files, data.c_str(), mask) < 0 ||
-                      inotify_add_watch(files, sockets.c_str(), mask) < 0)) {
+    if (files >= 0 && (inotify_add_watch(files, sockets.c_str(), mask) < 0)) {
       close(files); files = -1;
     }
     sigset_t blocked;
