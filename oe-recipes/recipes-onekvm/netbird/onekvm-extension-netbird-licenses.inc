@@ -38,6 +38,7 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/github.com/coder/websocket@v1.8.14/LICENSE.txt;md5=6be4dff96499e563e8b776f92bf18876;spdx=ISC \
     file://pkg/mod/github.com/coreos/go-iptables@v0.7.0/LICENSE;md5=19cbd64715b51267a47bf3750cc6a8a5;spdx=Apache-2.0 \
     file://pkg/mod/github.com/creack/pty@v1.1.24/LICENSE;md5=93958070863d769117fa33b129020050;spdx=MIT \
+    file://pkg/mod/github.com/flynn/noise@v1.1.0/LICENSE;md5=1dc4e7f9b3fd35ee39d507e94280bdfb;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/fsnotify/fsnotify@v1.9.0/LICENSE;md5=8bae8b116e2cfd723492b02d9a212fe2;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/gliderlabs/ssh@v0.3.9-0.20250127223818-909fa952d4e4/LICENSE;md5=ac631f842784b8ec269293a49121236b;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/goccy/go-yaml@v1.19.2/LICENSE;md5=346470d8ac0a6ffe1eb8635a452cec2b;spdx=MIT \
@@ -56,7 +57,9 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/github.com/hashicorp/go-version@v1.7.0/LICENSE;md5=81eb103d8076ec72ebe52e3ee40176db;spdx=MPL-2.0 \
     file://pkg/mod/github.com/huin/goupnp@v1.2.0/LICENSE;md5=3d7eee8afacfccb446c1ac30289c965d;spdx=BSD-2-Clause \
     file://pkg/mod/github.com/jackpal/go-nat-pmp@v1.0.2/LICENSE;md5=489ba19620a74eed26f08e787c570e62;spdx=Apache-2.0 \
+    file://pkg/mod/github.com/jezek/xgb@v1.3.0/LICENSE;md5=8f2b26c1f75e2d57c4f5c1659bc61619;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/jmespath/go-jmespath@v0.4.0/LICENSE;md5=9abfa8353fce3f2cb28364e1e9016852;spdx=Apache-2.0 \
+    file://pkg/mod/github.com/kardianos/service@v1.3.0/LICENSE;md5=b5f729083058adfe7476d146a6218ffc;spdx=Zlib \
     file://pkg/mod/github.com/klauspost/compress@v1.18.7/LICENSE;md5=d0fd9ebda39468b51ff4539c9fbb13a8;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/klauspost/compress@v1.18.7/internal/snapref/LICENSE;md5=b8b79c7d4cda128290b98c6a21f9aac6;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/klauspost/compress@v1.18.7/zstd/internal/xxhash/LICENSE.txt;md5=802da049c92a99b4387d3f3d91b00fa9;spdx=MIT \
@@ -76,9 +79,8 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/github.com/mitchellh/hashstructure/v2@v2.0.2/LICENSE;md5=96ada10a9e51c98c4656f2cede08c673;spdx=MIT \
     file://pkg/mod/github.com/munnerz/goautoneg@v0.0.0-20191010083416-a7dc8b61c822/LICENSE;md5=0c241922fc69330e2e5590de114f3bf5;spdx=BSD-3-Clause \
     file://pkg/mod/github.com/netbirdio/go-nat@v0.0.0-20260821095157-6b2c8c5c74e8/LICENSE;md5=19cbd64715b51267a47bf3750cc6a8a5;spdx=Apache-2.0 \
-    file://pkg/mod/github.com/netbirdio/ice/v4@v4.0.0-20250908184934-6202be846b51/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
-    file://pkg/mod/github.com/netbirdio/service@v0.0.0-20240911161631-f62744f42502/LICENSE;md5=b5f729083058adfe7476d146a6218ffc;spdx=Zlib \
-    file://pkg/mod/github.com/netbirdio/wireguard-go@v0.0.0-20261008122457-d2b1ce9bfee9/LICENSE;md5=995598bc9de2b4c987c2cb87fc24f341;spdx=MIT \
+    file://pkg/mod/github.com/netbirdio/ice/v4@v4.0.0-20261021152109-d0e5dfacb548/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
+    file://pkg/mod/github.com/netbirdio/wireguard-go@v0.0.0-20261021152105-0de46b309cdb/LICENSE;md5=995598bc9de2b4c987c2cb87fc24f341;spdx=MIT \
     file://pkg/mod/github.com/pion/dtls/v2@v2.2.10/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/dtls/v3@v3.0.9/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/logging@v0.2.4/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
