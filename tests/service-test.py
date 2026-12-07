@@ -48,10 +48,14 @@ def daemon():
     server=HTTP(str(path),Handler)
     if p=='netbird':(sockets/'netbird.sock').touch()
     server.serve_forever()
-if 'service' in sys.argv or Path(sys.argv[0]).name=='tailscaled':daemon()
+if 'service' in sys.argv or Path(sys.argv[0]).name=='tailscaled':
+    if p=='netbird':
+        assert f'--config={data / "default.json"}' in sys.argv, 'service run must pass --config'
+    daemon()
 elif 'status' in sys.argv:print(statefile.read_text())
 elif 'login' in sys.argv or 'up' in sys.argv:
     if p=='netbird' and 'login' in sys.argv:
+        assert not any(a=='--config' or a.startswith('--config=') for a in sys.argv), 'login must not pass --config'
         assert f'--log-file={sockets / "client.log"}' in sys.argv, 'login must select daemon mode'
     keyarg=next((arg for arg in sys.argv if arg.startswith('--setup-key-file=') or arg.startswith('--auth-key=file:')),None)
     if keyarg:
@@ -82,7 +86,10 @@ elif 'login' in sys.argv or 'up' in sys.argv:
         }
         print(messages[decision],flush=True);sys.exit(1)
     if p=='tailscale':transition({'BackendState':'Running','Self':{'TailscaleIPs':['100.64.0.1']}})
-elif 'down' in sys.argv:transition({'status':'Disconnected'} if p=='netbird' else {'BackendState':'Stopped'})
+elif 'down' in sys.argv or 'deregister' in sys.argv:
+    if p=='netbird':
+        assert not any(a=='--config' or a.startswith('--config=') for a in sys.argv), 'down/deregister must not pass --config'
+    transition({'status':'Disconnected'} if p=='netbird' else {'BackendState':'Stopped'})
 '''
 
 def until(check, label, timeout=8):

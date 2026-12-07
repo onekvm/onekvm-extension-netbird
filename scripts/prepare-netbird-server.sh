@@ -7,7 +7,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 downloads_dir=$1
-version=0.81.5
+version=0.84.1
 image=docker.io/netbirdio/netbird-server:$version
 binary="$downloads_dir/netbird-server-$version-linux-amd64"
 if [ -s "$binary" ] && [ -x "$binary" ]; then

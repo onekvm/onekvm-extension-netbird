@@ -1,30 +1,31 @@
-From 0629bcba618a13909240738557ca30dba300a6c0 Mon Sep 17 00:00:00 2001
+From 0a974384f955805c9785a4bf4a7091229aae4138 Mon Sep 17 00:00:00 2001
 From: OneKVM <dev@onekvm.org>
-Date: Sun, 29 Nov 2026 01:48:43 +0800
+Date: Mon, 7 Dec 2026 16:44:11 +0800
 Subject: [PATCH 1/2] Use short OneKVM userdata transactions
-Upstream-Status: Inappropriate [OneKVM userdata broker integration]
 
+Upstream-Status: Inappropriate [OneKVM userdata broker integration]
 ---
  client/internal/profilemanager/config.go      |   5 +-
+ client/internal/profilemanager/migration.go   |   3 +
  client/internal/profilemanager/prefs.go       |   2 +-
  .../internal/profilemanager/profilemanager.go |   7 +-
- client/internal/profilemanager/service.go     | 113 ++++--------------
- client/internal/profilemanager/state.go       |   3 +-
+ client/internal/profilemanager/service.go     | 116 +++++-------------
+ client/internal/profilemanager/state.go       |   2 +-
  client/internal/statemanager/store.go         |  11 +-
- util/file.go                                  |  61 ++++++----
+ util/file.go                                  |  61 +++++----
  util/onekvm_userdata.go                       |  86 +++++++++++++
  util/onekvm_userdata_linux.go                 |  32 +++++
  util/onekvm_userdata_other.go                 |   7 ++
- 10 files changed, 208 insertions(+), 119 deletions(-)
+ 11 files changed, 214 insertions(+), 118 deletions(-)
  create mode 100644 util/onekvm_userdata.go
  create mode 100644 util/onekvm_userdata_linux.go
  create mode 100644 util/onekvm_userdata_other.go
 
 diff --git a/client/internal/profilemanager/config.go b/client/internal/profilemanager/config.go
-index 3d378a9e6..e3fddd5c3 100644
+index 363849403..6ca8c7a61 100644
 --- a/client/internal/profilemanager/config.go
 +++ b/client/internal/profilemanager/config.go
-@@ -258,7 +258,7 @@ func getConfigDir() (string, error) {
+@@ -276,7 +276,7 @@ func getConfigDir() (string, error) {
  	// Under sudo this is the invoking user's directory and strictly read-only:
  	// anything root creates in it would be root-owned and break the user's own
  	// runs. Reads of a missing directory fall through to defaults.
@@ -33,7 +34,7 @@ index 3d378a9e6..e3fddd5c3 100644
  		return configDir, nil
  	}
  	if err := os.MkdirAll(configDir, 0o755); err != nil {
-@@ -294,6 +294,9 @@ func getConfigDirForUser(username string) (string, error) {
+@@ -312,6 +312,9 @@ func getConfigDirForUserLegacy(username string) (string, error) {
  	username = sanitizeProfileName(username)
  
  	configDir := filepath.Join(DefaultConfigPathDir, username)
@@ -43,11 +44,25 @@ index 3d378a9e6..e3fddd5c3 100644
  	if _, err := os.Stat(configDir); os.IsNotExist(err) {
  		if err := os.MkdirAll(configDir, 0700); err != nil {
  			return "", err
+diff --git a/client/internal/profilemanager/migration.go b/client/internal/profilemanager/migration.go
+index 66a265566..b0e7714ee 100644
+--- a/client/internal/profilemanager/migration.go
++++ b/client/internal/profilemanager/migration.go
+@@ -43,6 +43,9 @@ type migrationMarker struct {
+ // The directory itself is no marker, since adding a profile creates it.
+ // Callers log a failure and carry on rather than refusing to start.
+ func (s *ServiceManager) MigrateLegacyProfiles() error {
++	if os.Getenv("ONEKVM_EXTENSION_ID") == "netbird" {
++		return nil
++	}
+ 	dest := s.profilesDirPath()
+ 	marker := filepath.Join(dest, migrationMarkerName)
+ 	if _, err := os.Stat(marker); err == nil {
 diff --git a/client/internal/profilemanager/prefs.go b/client/internal/profilemanager/prefs.go
-index 5613b0be3..ccd570471 100644
+index 2a6c59693..7a9b48fa9 100644
 --- a/client/internal/profilemanager/prefs.go
 +++ b/client/internal/profilemanager/prefs.go
-@@ -103,7 +103,7 @@ func (p *Prefs) Remove(namespace string) error {
+@@ -106,7 +106,7 @@ func (p *Prefs) Remove(namespace string) error {
  func removePrefsFile(path string) error {
  	prefsMu.Lock()
  	defer prefsMu.Unlock()
@@ -57,7 +72,7 @@ index 5613b0be3..ccd570471 100644
  
  func readPrefsFile(path string) (map[string]json.RawMessage, error) {
 diff --git a/client/internal/profilemanager/profilemanager.go b/client/internal/profilemanager/profilemanager.go
-index d2ed92bc5..1e63dfa26 100644
+index c1042556e..25cba0563 100644
 --- a/client/internal/profilemanager/profilemanager.go
 +++ b/client/internal/profilemanager/profilemanager.go
 @@ -1,6 +1,7 @@
@@ -68,16 +83,16 @@ index d2ed92bc5..1e63dfa26 100644
  	"fmt"
  	"os"
  	"path/filepath"
-@@ -9,6 +10,8 @@ import (
- 	"unicode"
+@@ -10,6 +11,8 @@ import (
  
+ 	"github.com/netbirdio/netbird/client/internal/ipcauth"
  	log "github.com/sirupsen/logrus"
 +
 +	"github.com/netbirdio/netbird/util"
  )
  
  const (
-@@ -129,7 +132,7 @@ func (pm *ProfileManager) getActiveProfileState() ID {
+@@ -144,7 +147,7 @@ func (pm *ProfileManager) getActiveProfileState() ID {
  	if err != nil {
  		if !os.IsNotExist(err) {
  			log.Warnf("failed to read active profile state: %v", err)
@@ -86,7 +101,7 @@ index d2ed92bc5..1e63dfa26 100644
  			if err := pm.setActiveProfileState(defaultProfileName); err != nil {
  				log.Warnf("failed to set default profile state: %v", err)
  			}
-@@ -162,7 +165,7 @@ func (pm *ProfileManager) setActiveProfileState(id ID) error {
+@@ -177,7 +180,7 @@ func (pm *ProfileManager) setActiveProfileState(id ID) error {
  
  	statePath := filepath.Join(configDir, activeProfileStateFilename)
  
@@ -96,7 +111,7 @@ index d2ed92bc5..1e63dfa26 100644
  		return fmt.Errorf("failed to write active profile state: %w", err)
  	}
 diff --git a/client/internal/profilemanager/service.go b/client/internal/profilemanager/service.go
-index e58f421fd..a06662950 100644
+index 7a6be77a2..b3ab5be25 100644
 --- a/client/internal/profilemanager/service.go
 +++ b/client/internal/profilemanager/service.go
 @@ -5,7 +5,6 @@ import (
@@ -107,7 +122,7 @@ index e58f421fd..a06662950 100644
  	"os"
  	"path/filepath"
  	"runtime"
-@@ -140,60 +139,23 @@ func NewServiceManagerWithProfilesDir(defaultConfigPath string, profilesDir stri
+@@ -244,60 +243,23 @@ func NewServiceManagerWithProfilesDir(defaultConfigPath string, profilesDir stri
  }
  
  func (s *ServiceManager) CopyDefaultProfileIfNotExists() (bool, error) {
@@ -150,15 +165,17 @@ index e58f421fd..a06662950 100644
 -// copyFile copies the contents of src to dst and sets dst's file mode to perm.
 -func copyFile(src, dst string, perm os.FileMode) error {
 -	in, err := os.Open(src)
--	if err != nil {
+ 	if err != nil {
 -		return fmt.Errorf("open source file %s: %w", src, err)
--	}
++		return false, fmt.Errorf("read old default profile: %w", err)
+ 	}
 -	defer in.Close()
 -
 -	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
- 	if err != nil {
+-	if err != nil {
 -		return fmt.Errorf("open target file %s: %w", dst, err)
-+		return false, fmt.Errorf("read old default profile: %w", err)
++	if err := util.WriteBytesWithRestrictedPermission(context.Background(), DefaultConfigPath, data); err != nil {
++		return false, fmt.Errorf("copy old default profile: %w", err)
  	}
 -	defer func() {
 -		if cerr := out.Close(); cerr != nil && err == nil {
@@ -168,16 +185,14 @@ index e58f421fd..a06662950 100644
 -
 -	if _, err := io.Copy(out, in); err != nil {
 -		return fmt.Errorf("copy data to %s: %w", dst, err)
-+	if err := util.WriteBytesWithRestrictedPermission(context.Background(), DefaultConfigPath, data); err != nil {
-+		return false, fmt.Errorf("copy old default profile: %w", err)
- 	}
+-	}
 -
 -	return nil
 +	return true, nil
  }
  
  func (s *ServiceManager) CreateDefaultProfile() error {
-@@ -210,51 +172,25 @@ func (s *ServiceManager) CreateDefaultProfile() error {
+@@ -314,51 +276,25 @@ func (s *ServiceManager) CreateDefaultProfile() error {
  }
  
  func (s *ServiceManager) GetActiveProfileState() (*ActiveProfileState, error) {
@@ -241,7 +256,7 @@ index e58f421fd..a06662950 100644
  }
  
  func (s *ServiceManager) SetActiveProfileState(a *ActiveProfileState) error {
-@@ -433,7 +369,7 @@ func (s *ServiceManager) RemoveProfile(id ID, username string) error {
+@@ -499,7 +435,7 @@ func (s *ServiceManager) RemoveProfile(id ID) error {
  	}
  
  	stateFile := filepath.Join(filepath.Dir(target.Path), id.String()+".state.json")
@@ -250,7 +265,7 @@ index e58f421fd..a06662950 100644
  		log.Warnf("failed to remove profile state file %s: %v", stateFile, err)
  	}
  
-@@ -460,7 +396,10 @@ func (s *ServiceManager) GetStatePath() string {
+@@ -525,7 +461,10 @@ func (s *ServiceManager) GetStatePath() string {
  
  	defaultStatePath := filepath.Join(DefaultConfigPathDir, "state.json")
  
@@ -262,8 +277,18 @@ index e58f421fd..a06662950 100644
  	if err != nil {
  		if errors.Is(err, syscall.ENOSYS) {
  			log.Debugf("active profile state unavailable on this platform: %v", err)
+@@ -564,6 +503,9 @@ func (s *ServiceManager) getConfigDirLegacy(username string) (string, error) {
+ 
+ func (s *ServiceManager) getConfigDir() (string, error) {
+ 	configDir := s.profilesDirPath()
++	if os.Getenv("ONEKVM_EXTENSION_ID") == "netbird" {
++		return configDir, nil
++	}
+ 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+ 		if err := os.MkdirAll(configDir, 0700); err != nil {
+ 			return "", err
 diff --git a/client/internal/profilemanager/state.go b/client/internal/profilemanager/state.go
-index 81e6c085f..bf417f5a2 100644
+index 81e6c085f..ec18cdcac 100644
 --- a/client/internal/profilemanager/state.go
 +++ b/client/internal/profilemanager/state.go
 @@ -114,7 +114,7 @@ func (pm *ProfileManager) RemoveProfileState(profileName string) error {
@@ -276,7 +301,7 @@ index 81e6c085f..bf417f5a2 100644
  	}
  
 diff --git a/client/internal/statemanager/store.go b/client/internal/statemanager/store.go
-index fffa38396..849a79fc7 100644
+index 1bf5a67c1..e7c512be5 100644
 --- a/client/internal/statemanager/store.go
 +++ b/client/internal/statemanager/store.go
 @@ -62,6 +62,13 @@ func (f *fileStore) load(deleteCorrupt bool) (map[string]json.RawMessage, error)

@@ -254,9 +254,7 @@ bool SetStateDirectory(std::string &error) {
 }
 
 std::vector<std::string> CLI() {
-  const std::string data = DataPath();
   return {Executable("netbird"),
-          "--config=" + data + "/default.json",
           "--daemon-addr=unix://" + SocketPath() + "/netbird.sock",
           // NetBird login uses a file log path to select daemon RPC mode.
           "--log-file=" + SocketPath() + "/client.log"};
@@ -892,9 +890,11 @@ int Run(std::string &error) {
     return 1;
   }
   std::vector<std::string> arguments = CLI();
-  arguments[3] = "--log-file=console";
+  arguments[2] = "--log-file=console";
   arguments.insert(arguments.end(),
-                   {"service", "run", "--enable-json-socket",
+                   {"service", "run",
+                    "--config=" + DataPath() + "/default.json",
+                    "--enable-json-socket",
                     "--json-socket=unix://" + SocketPath() +
                         "/netbird-http.sock"});
   Exec(std::move(arguments));

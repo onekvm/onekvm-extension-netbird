@@ -1,9 +1,9 @@
-From 03ef86555aa18c03aee81e1e2398ce560d8f6de2 Mon Sep 17 00:00:00 2001
+From 88716928550d92c0afe35ebc1a4181d683ad3ba3 Mon Sep 17 00:00:00 2001
 From: OneKVM <dev@onekvm.org>
-Date: Sun, 29 Nov 2026 01:48:43 +0800
+Date: Mon, 7 Dec 2026 16:44:11 +0800
 Subject: [PATCH 2/2] Keep updater result handling in the installer directory
-Upstream-Status: Pending
 
+Upstream-Status: Pending
 ---
  client/internal/updater/installer/result.go | 23 ++++++++++++---------
  client/internal/updater/manager.go          |  8 ++++++-
@@ -61,10 +61,10 @@ index 55a0d8ac8..28a394cc7 100644
  	if err != nil {
  		if os.IsNotExist(err) {
 diff --git a/client/internal/updater/manager.go b/client/internal/updater/manager.go
-index c730713d3..076606af5 100644
+index d78bc147b..84cef02f5 100644
 --- a/client/internal/updater/manager.go
 +++ b/client/internal/updater/manager.go
-@@ -564,6 +564,12 @@ func (m *Manager) shouldUpdate(updateVersion *v.Version, forceUpdate bool) bool
+@@ -578,6 +578,12 @@ func (m *Manager) shouldUpdate(updateVersion *v.Version, forceUpdate bool) bool
  
  func (m *Manager) lastResultErrReason() string {
  	inst := installer.New()
