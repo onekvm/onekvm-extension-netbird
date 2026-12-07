@@ -1,19 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 
-# Prepare /work/downloads with scripts/prepare-netbird-server.sh on the host.
-# Run this script in the distro's x86 kas shell, after building the image and IPKs.
+# Prepare the downloads directory with scripts/prepare-netbird-server.sh.
+# Run with the prebuilt x86 image on the host or with the local image in kas.
+ONEKVM_DISTRO_DIR=${ONEKVM_DISTRO_DIR:-/repo}
 # shellcheck source=/dev/null
-source /repo/scripts/x86/qemu-lib.sh
+source "$ONEKVM_DISTRO_DIR/scripts/x86/qemu-lib.sh"
 
 MACHINE=${MACHINE:-onekvm-qemux86-64}
 BUILD_DIR=${KAS_BUILD_DIR:-/work/build-qemux86-64}
 deploy_dir=${DEPLOY_DIR_IMAGE:-$BUILD_DIR/tmp/deploy/images/$MACHINE}
 results_root=${ONEKVM_TEST_RESULTS_DIR:-/work/test-results}
-server_bin=${NETBIRD_SERVER_BIN:-/work/downloads/netbird-server-0.81.5-linux-amd64}
-feed_uid='OneKVM Development Feed <dev-feed@onekvm.local>'
+server_bin=${NETBIRD_SERVER_BIN:-${ONEKVM_DOWNLOADS_DIR:-/work/downloads}/netbird-server-0.81.5-linux-amd64}
 image_prefix="$deploy_dir/onekvm-image-$MACHINE.rootfs"
 ipk_dir="$BUILD_DIR/tmp/deploy/ipk"
+prebuilt_ipk_dir=${ONEKVM_PREBUILT_IPK_DIR:-}
 # The x86 image trusts this feed origin for signed distribution packages.
 feed_port=8080
 server_port=18181
@@ -77,20 +78,26 @@ wait_until() {
 }
 
 find_ipk() {
-    find "$ipk_dir" -mindepth 2 -maxdepth 2 -type f -name "$1" | sort -V | tail -n 1
+    local pattern=$1 directory ipk
+    shift
+    for directory in "$@"; do
+        [[ -d "$directory" ]] || continue
+        ipk=$(find "$directory" -mindepth 2 -maxdepth 2 -type f -name "$pattern" | sort -V | tail -n 1)
+        if [[ -n "$ipk" ]]; then
+            printf '%s\n' "$ipk"
+            return
+        fi
+    done
 }
 
 prepare_feed() {
-    local metadata extension runtime package_version indexer module_artifact module ipk gnupg_home
-    metadata=$(find_ipk 'onekvm-feed-metadata_*_all.ipk')
-    extension=$(find_ipk 'onekvm-extension-netbird_*_x86_64*.ipk')
+    local metadata extension runtime package_version module_artifact module ipk
+    metadata=$(find_ipk 'onekvm-feed-metadata_*_all.ipk' "$prebuilt_ipk_dir" "$ipk_dir")
+    extension=$(find_ipk 'onekvm-extension-netbird_*_x86_64*.ipk' "$ipk_dir")
     [[ -n "$metadata" && -n "$extension" ]] || fail 'Missing feed metadata or x86 NetBird extension IPK'
     package_version=${extension##*/onekvm-extension-netbird_}
     runtime="$(dirname "$extension")/netbird_$package_version"
     [[ -s "$runtime" ]] || fail "Missing matching NetBird client IPK: $runtime"
-    indexer=$(find "$BUILD_DIR/tmp/work" -path '*/onekvm-image/*/recipe-sysroot-native/usr/bin/opkg-make-index' -print -quit)
-    [[ -x "$indexer" ]] || fail 'Missing image-native opkg-make-index'
-
     mkdir -p "$feed_dir"
     # opkg 0.9 truncates long cache basenames, including the .ipk suffix.
     # Use the package names for this feed, which has one version per package.
@@ -102,19 +109,12 @@ prepare_feed() {
     module_artifact=$(awk '$1 == "onekvm-kernel-module-netfilter" { print $3 "_" $2 ".ipk" }' "$image_prefix.manifest")
     [[ -n "$module_artifact" ]] || fail 'Cannot determine the image kernel module package version'
     for module in wireguard ip-tunnels storage-core; do
-        ipk=$(find_ipk "onekvm-kernel-module-${module}_$module_artifact")
+        ipk=$(find_ipk "onekvm-kernel-module-${module}_$module_artifact" "$prebuilt_ipk_dir" "$ipk_dir")
         [[ -n "$ipk" ]] || fail "Missing $module IPK for the image kernel"
         cp "$ipk" "$feed_dir/onekvm-kernel-module-$module.ipk"
     done
-    "$indexer" --checksum sha256 -f -p "$feed_dir/Packages" "$feed_dir"
-    gzip -n -c "$feed_dir/Packages" >"$feed_dir/Packages.gz"
-    gnupg_home=/work/signing/gnupg-p256
-    if [[ ! -d "$gnupg_home" ]]; then
-        gnupg_home=/work/signing/gnupg
-    fi
-    gpg --batch --yes --homedir "$gnupg_home" --local-user "$feed_uid" \
-        --pinentry-mode loopback --passphrase-file /work/signing/passphrase \
-        --armor --detach-sign --output "$feed_dir/Packages.asc" "$feed_dir/Packages"
+    make_opkg_index "$feed_dir"
+    sign_test_feed "$feed_dir"
 }
 
 start_server() {
@@ -292,6 +292,7 @@ stage=boot-and-install
 echo '[1/4] Boot OneKVM and install NetBird from the signed feed'
 prepare_test_image "$(readlink -f "$image_prefix.wic.qcow2")" "$test_disk"
 start_vm
+install_test_feed_trust
 guest "set -eu
     grep -qx 'option check_signature 1' /etc/opkg/opkg.conf
     printf '%s\n' 'src/gz onekvm-metadata http://10.0.2.2:$feed_port' \
