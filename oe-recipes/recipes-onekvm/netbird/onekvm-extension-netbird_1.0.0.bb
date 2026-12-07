@@ -17,15 +17,16 @@ GO_EXTRA_LDFLAGS += "-X ${GO_IMPORT}/version.version=${NETBIRD_VERSION}"
 
 ONEKVM_COMPONENT_GIT_URI ??= "git://github.com/onekvm/onekvm-extension-netbird.git;protocol=https;branch=main"
 ONEKVM_COMPONENT_SRCREV ??= ""
+ONEKVM_EXTENSION_GIT_SRC = "${@'' if d.getVar('ONEKVM_EXTENSION_SOURCE') != d.expand('${UNPACKDIR}/extension') else '${ONEKVM_COMPONENT_GIT_URI};name=extension;destsuffix=extension'}"
 SRC_URI = "\
-    ${ONEKVM_COMPONENT_GIT_URI};name=extension;destsuffix=extension \
+    ${ONEKVM_EXTENSION_GIT_SRC} \
     git://github.com/netbirdio/netbird.git;protocol=https;nobranch=1;name=upstream;destsuffix=${GO_SRCURI_DESTSUFFIX} \
     file://0001-Use-short-OneKVM-userdata-transactions.patch;patchdir=src/github.com/netbirdio/netbird \
     file://0002-Keep-updater-result-handling-in-the-installer-direct.patch;patchdir=src/github.com/netbirdio/netbird \
 "
 SRCREV_extension = "${ONEKVM_COMPONENT_SRCREV}"
 SRCREV_upstream = "396976b8be081fbf0d3d959698352585e80618e3"
-SRCREV_FORMAT = "extension_upstream"
+SRCREV_FORMAT = "${@'upstream' if not d.getVar('ONEKVM_EXTENSION_GIT_SRC').strip() else 'extension_upstream'}"
 S = "${UNPACKDIR}/extension"
 
 include onekvm-extension-netbird-go-mods.inc
