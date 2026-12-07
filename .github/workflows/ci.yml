@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install controller build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libjson-c-dev g++
+      - name: Run controller tests
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+      - name: Run web page tests
+        run: node --test tests/page.test.cjs
+
+  check-recipe:
+    uses: onekvm/onekvm-actions/.github/workflows/check-extension-recipe.yml@v0.2-preview
+    with:
+      extension_id: netbird
+
+  build-ipk:
+    uses: onekvm/onekvm-actions/.github/workflows/build-extension.yml@v0.2-preview
+    with:
+      extension_id: netbird
+      root_package: onekvm-extension-netbird
+      signing_mode: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'demo' }}
+    secrets:
+      signing_private_key: ${{ secrets.ONEKVM_SIGNING_PRIVATE_KEY }}
+      signing_passphrase: ${{ secrets.ONEKVM_SIGNING_PASSPHRASE }}
+
+  oe-x86-netbird:
+    uses: onekvm/onekvm-actions/.github/workflows/oe-x86-integration.yml@v0.2-preview
+    with:
+      mode: extension
+      extension_id: netbird
+      test_command: |
+        ../onekvm-extension-netbird/scripts/prepare-netbird-server.sh "${ONEKVM_DOWNLOADS_DIR:-.oe/downloads}"
+        ../onekvm-extension-netbird/tests/oe-x86-netbird-test.sh
