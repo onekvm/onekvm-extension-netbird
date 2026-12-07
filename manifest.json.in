@@ -26,6 +26,7 @@
     "arguments": ["--controller"],
     "timeout_seconds": 25
   },
+  "stop_timeout_seconds": 15,
   "runtime_identity": "dedicated",
   "kernel_modules": [
     "wireguard",
