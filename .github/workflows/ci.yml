@@ -50,3 +50,14 @@ jobs:
       test_command: |
         ../onekvm-extension-netbird/scripts/prepare-netbird-server.sh "${ONEKVM_DOWNLOADS_DIR:-.oe/downloads}"
         ../onekvm-extension-netbird/tests/oe-x86-netbird-test.sh
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [unit-tests, build-ipk, oe-x86-netbird]
+    permissions:
+      contents: write
+      actions: read
+    uses: onekvm/onekvm-actions/.github/workflows/publish-extension-release.yml@v0.2-preview
+    with:
+      extension_id: netbird
+      target_version: 0.2.0-preview
