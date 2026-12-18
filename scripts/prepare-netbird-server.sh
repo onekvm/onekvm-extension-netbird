@@ -7,7 +7,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 downloads_dir=$1
-version=0.84.1
+version=$(python3 "$(dirname "$0")/check-netbird-version.py" --print-version)
 image=docker.io/netbirdio/netbird-server:$version
 binary="$downloads_dir/netbird-server-$version-linux-amd64"
 if [ -s "$binary" ] && [ -x "$binary" ]; then

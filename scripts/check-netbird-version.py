@@ -14,12 +14,13 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RECIPE = ROOT / "oe-recipes/recipes-onekvm/netbird/onekvm-extension-netbird_1.0.0.bb"
+RECIPES = ROOT / "oe-recipes/recipes-onekvm/netbird"
+PREFIX = "onekvm-extension-netbird_"
 UPSTREAM_REPO = "https://github.com/netbirdio/netbird.git"
 UPSTREAM_API = "https://api.github.com/repos/netbirdio/netbird/releases/latest"
-VERSION_KEY = "NETBIRD_VERSION"
 TAG_PREFIX = "v"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+REVISION_RE = re.compile(r'^SRCREV_upstream\s*=\s*"([0-9a-f]{40})"\s*$', re.MULTILINE)
 
 
 def latest_version() -> str:
@@ -58,19 +59,18 @@ def _missing_tag(version: str) -> str:
 
 
 def current_state() -> tuple[str, str]:
-    text = RECIPE.read_text()
-    version = re.search(rf'(?m)^{VERSION_KEY}\s*=\s*"([^"]+)"\s*$', text)
-    revision = re.search(r'(?m)^SRCREV_upstream\s*=\s*"([0-9a-f]{40})"\s*$', text)
-    if not version or not revision:
-        raise RuntimeError("could not parse the NetBird version fields")
-    return version.group(1), revision.group(1)
-
-
-def replace_once(text: str, pattern: str, replacement: str, description: str) -> str:
-    updated, count = re.subn(pattern, replacement, text, count=1, flags=re.MULTILINE)
-    if count != 1:
-        raise RuntimeError(f"could not update {description}")
-    return updated
+    recipes = list(RECIPES.glob(f"{PREFIX}*.bb"))
+    if len(recipes) != 1:
+        raise RuntimeError(f"expected one NetBird recipe, found {len(recipes)}")
+    recipe = recipes[0]
+    version = recipe.stem.removeprefix(PREFIX)
+    text = recipe.read_text()
+    if not VERSION_RE.fullmatch(version) or re.search(r"(?m)^\s*PV\s*[:?+.]?=", text):
+        raise RuntimeError("the NetBird recipe must derive PV from its versioned filename")
+    revisions = REVISION_RE.findall(text)
+    if len(revisions) != 1:
+        raise RuntimeError("expected one pinned NetBird source revision")
+    return version, revisions[0]
 
 
 def set_github_output(name: str, value: str) -> None:
@@ -80,35 +80,35 @@ def set_github_output(name: str, value: str) -> None:
             output.write(f"{name}={value}\n")
 
 
-def update(version: str, commit: str) -> None:
-    text = RECIPE.read_text()
-    text = replace_once(
-        text,
-        rf'^({VERSION_KEY}\s*=\s*")[^"]+("\s*)$',
-        rf"\g<1>{version}\g<2>",
-        "NetBird version",
-    )
-    text = replace_once(
-        text,
-        r'^(SRCREV_upstream\s*=\s*")[0-9a-f]{40}("\s*)$',
-        rf"\g<1>{commit}\g<2>",
-        "NetBird source revision",
-    )
-    RECIPE.write_text(text)
+def update(current: str, version: str, commit: str) -> None:
+    recipe = RECIPES / f"{PREFIX}{current}.bb"
+    text = recipe.read_text()
+    match = REVISION_RE.search(text)
+    if not match:
+        raise RuntimeError("missing NetBird source revision")
+    recipe.write_text(text[:match.start(1)] + commit + text[match.end(1):])
+    if current != version:
+        recipe.rename(RECIPES / f"{PREFIX}{version}.bb")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--update", action="store_true", help="update the recipe before checking")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--print-version", action="store_true", help="print the local version without using the network")
+    mode.add_argument("--pinned", action="store_true", help="verify the pinned release tag in CI")
+    mode.add_argument("--update", action="store_true", help="update the recipe before checking")
     args = parser.parse_args()
 
-    latest = latest_version()
+    current, current_commit = current_state()
+    if args.print_version:
+        print(current)
+        return 0
+    latest = current if args.pinned else latest_version()
     if not VERSION_RE.fullmatch(latest):
         raise RuntimeError(f"unsupported NetBird version {latest!r}")
     commit = release_commit(latest)
-    current, current_commit = current_state()
-    if not VERSION_RE.fullmatch(current):
-        raise RuntimeError(f"unsupported pinned NetBird version {current!r}")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError("invalid NetBird source revision")
 
     problems = []
     if current != latest:
@@ -118,7 +118,7 @@ def main() -> int:
     if problems and args.update:
         if tuple(map(int, current.split("."))) > tuple(map(int, latest.split("."))):
             raise RuntimeError(f"refusing to downgrade NetBird from {current} to {latest}")
-        update(latest, commit)
+        update(current, latest, commit)
         current, current_commit = current_state()
         problems = [] if current == latest and current_commit == commit else ["updated fields did not verify"]
 

@@ -10,10 +10,13 @@ LIC_FILES_CHKSUM = "\
 "
 PR = "r12"
 
-NETBIRD_VERSION = "0.85.2"
+# Preserve opkg upgrades from the previous 1.0.0 packages.
+PE = "1"
+# Both package names are build targets for the signed CI bundle.
+PROVIDES += "netbird"
 GO_IMPORT = "github.com/netbirdio/netbird"
 GO_INSTALL = "${GO_IMPORT}/client"
-GO_EXTRA_LDFLAGS += "-X ${GO_IMPORT}/version.version=${NETBIRD_VERSION}"
+GO_EXTRA_LDFLAGS += "-X ${GO_IMPORT}/version.version=${PV}"
 
 ONEKVM_COMPONENT_GIT_URI ??= "git://github.com/onekvm/onekvm-extension-netbird.git;protocol=https;branch=main"
 ONEKVM_COMPONENT_SRCREV ??= ""

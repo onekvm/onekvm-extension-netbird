@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: netbird-version-update
@@ -27,38 +27,84 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest="$(gh api repos/netbirdio/netbird/releases/latest --jq '.tag_name' | sed 's/^v//')"
-          content="$(gh api "repos/${GITHUB_REPOSITORY}/contents/oe-recipes/recipes-onekvm/netbird/onekvm-extension-netbird_1.0.0.bb?ref=main" --jq '.content' | tr -d '\n' | base64 --decode)"
-          current="$(printf '%s\n' "$content" | sed -n 's/^NETBIRD_VERSION = "\([^"]*\)"/\1/p')"
-          test -n "$current"
+          latest="$(gh api repos/netbirdio/netbird/releases/latest --jq '.tag_name | ltrimstr("v")')"
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/contents/oe-recipes/recipes-onekvm/netbird?ref=main" |
+            jq -er '
+              map(select(.type == "file" and (.name | startswith("onekvm-extension-netbird_") and endswith(".bb"))) | .name)
+              | if length == 1 then .[0] | ltrimstr("onekvm-extension-netbird_") | rtrimstr(".bb")
+                else error("Expected one NetBird recipe") end
+            ')"
+          version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+          [[ "$current" =~ $version_pattern && "$latest" =~ $version_pattern ]]
           echo "NetBird: $current -> $latest"
           echo "version=$latest" >> "$GITHUB_OUTPUT"
           if [[ "$current" == "$latest" ]]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head automation/netbird-version --state open --json number --jq '.[].number')"
+          if [[ -n "$open_pr" ]]; then
+            echo "An update PR is already open. Preserving its review changes."
             echo "update=false" >> "$GITHUB_OUTPUT"
           else
             echo "update=true" >> "$GITHUB_OUTPUT"
           fi
 
   update:
+    permissions:
+      contents: write
+      pull-requests: write
     needs: check
     if: needs.check.outputs.update == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
       - name: Check out the extension
         uses: actions/checkout@v7
+        with:
+          ref: main
+          path: workspace/onekvm-extension-netbird
+          persist-credentials: false
 
       - name: Update the pinned client release
-        id: update
+        working-directory: workspace/onekvm-extension-netbird
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           UPSTREAM_VERSION: ${{ needs.check.outputs.version }}
         run: python3 scripts/check-netbird-version.py --update
+
+      - name: Check out the OpenEmbedded configuration
+        uses: actions/checkout@v7
+        with:
+          repository: onekvm/onekvm-distro
+          ref: main
+          path: workspace/onekvm-distro
+          persist-credentials: false
+
+      - name: Refresh Go modules and license checksums
+        working-directory: workspace/onekvm-distro
+        env:
+          ONEKVM_DEBUG_WORKTREES: onekvm-extension-netbird
+          ONEKVM_COMPONENT_TARGETS: onekvm-extension-netbird
+          ONEKVM_MACHINE: onekvm-qemux86-64
+          ONEKVM_DISABLE_PRIVATE_LAYER: "1"
+          ONEKVM_DISABLE_DEV_REPOS: "1"
+          ONEKVM_SEED_GIT_MIRRORS: "0"
+        run: |
+          set -euo pipefail
+          config=$(make ONEKVM_MACHINE="$ONEKVM_MACHINE" config show)
+          KAS_BUILD_DIR=$(sed -n 's/^KAS_BUILD_DIR=//p' <<<"$config")
+          kas_config=$(sed -n 's/^KAS_CONFIG=//p' <<<"$config")
+          test -n "$KAS_BUILD_DIR"
+          test -n "$kas_config"
+          export KAS_BUILD_DIR
+          scripts/kas.sh shell "$kas_config" -c 'bitbake -c update_modules onekvm-extension-netbird'
 
       - name: Open a pull request for a new release
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ github.token }}
+          path: workspace/onekvm-extension-netbird
+          add-paths: oe-recipes
           base: main
           branch: automation/netbird-version
           delete-branch: true
@@ -67,6 +113,6 @@ jobs:
           body: |
             This pull request was opened by the daily NetBird release check.
 
-            It updates the pinned NetBird client version and upstream source revision. The OneKVM extension package version remains unchanged.
+            It updates the recipe filename and source revision. Both packages and the test server follow the pinned NetBird release.
 
-            Please regenerate and review the checked Go module and license metadata before merging.
+            Review the generated Go module and license changes and verify the package builds before merging.

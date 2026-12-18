@@ -11,7 +11,8 @@ MACHINE=${MACHINE:-onekvm-qemux86-64}
 BUILD_DIR=${KAS_BUILD_DIR:-/work/build-qemux86-64}
 deploy_dir=${DEPLOY_DIR_IMAGE:-$BUILD_DIR/tmp/deploy/images/$MACHINE}
 results_root=${ONEKVM_TEST_RESULTS_DIR:-/work/test-results}
-server_bin=${NETBIRD_SERVER_BIN:-${ONEKVM_DOWNLOADS_DIR:-/work/downloads}/netbird-server-0.84.1-linux-amd64}
+version=$(python3 "$(dirname "$0")/../scripts/check-netbird-version.py" --print-version)
+server_bin=${NETBIRD_SERVER_BIN:-${ONEKVM_DOWNLOADS_DIR:-/work/downloads}/netbird-server-$version-linux-amd64}
 image_prefix="$deploy_dir/onekvm-image-$MACHINE.rootfs"
 ipk_dir="$BUILD_DIR/tmp/deploy/ipk"
 prebuilt_ipk_dir=${ONEKVM_PREBUILT_IPK_DIR:-}
@@ -93,7 +94,7 @@ find_ipk() {
 prepare_feed() {
     local metadata extension runtime package_version module_artifact module ipk
     metadata=$(find_ipk 'onekvm-feed-metadata_*_all.ipk' "$prebuilt_ipk_dir" "$ipk_dir")
-    extension=$(find_ipk 'onekvm-extension-netbird_*_x86_64*.ipk' "$ipk_dir")
+    extension=$(find_ipk "onekvm-extension-netbird_${version}-*_x86_64*.ipk" "$ipk_dir")
     [[ -n "$metadata" && -n "$extension" ]] || fail 'Missing feed metadata or x86 NetBird extension IPK'
     package_version=${extension##*/onekvm-extension-netbird_}
     runtime="$(dirname "$extension")/netbird_$package_version"
@@ -246,11 +247,11 @@ check_peer() {
     local label=$1 expected_ip=$2
     curl -fsS --max-time 5 -H "@$fixture_dir/api-header" "$server_url/api/peers" \
         >"$results_dir/peers-$label.json" || return 1
-    python3 - "$results_dir/peers-$label.json" "$expected_ip" "$peer_hostname" <<'PY'
+    python3 - "$results_dir/peers-$label.json" "$expected_ip" "$peer_hostname" "$version" <<'PY'
 import json
 import sys
 
-path, expected_ip, hostname = sys.argv[1:]
+path, expected_ip, hostname, expected_version = sys.argv[1:]
 with open(path) as peers_file:
     peers = json.load(peers_file)
 if len(peers) != 1:
@@ -258,6 +259,8 @@ if len(peers) != 1:
 peer, = peers
 if not peer["connected"] or peer["ip"] != expected_ip or peer["name"] != hostname or not peer["id"]:
     sys.exit(1)
+if peer.get("version") != expected_version:
+    sys.exit(f"Expected NetBird peer {expected_version}, got {peer.get('version')}")
 print(peer["id"])
 PY
 }
@@ -302,6 +305,12 @@ guest "set -eu
     onekvm-extension validate netbird
     onekvm-extension enable netbird"
 wait_until 30 'NetBird service' guest "systemctl is-active --quiet '$runtime_unit'"
+extension_version=$(guest 'opkg status onekvm-extension-netbird' | sed -n 's/^Version: //p')
+runtime_version=$(guest 'opkg status netbird' | sed -n 's/^Version: //p')
+[[ $extension_version == "1:$version-"* && $runtime_version == "$extension_version" ]] ||
+    fail "Expected matching 1:$version packages, got extension=$extension_version runtime=$runtime_version"
+client_version=$(guest 'netbird version')
+[[ $client_version == "$version" ]] || fail "Expected NetBird $version, got $client_version"
 guest 'onekvm-extension health netbird'
 wait_until 20 'dedicated NetBird controller and daemon' check_identity >"$results_dir/runtime-identity.txt"
 
@@ -352,6 +361,8 @@ stop_qemu
 
 cat >"$results_dir/summary.txt" <<EOF
 result=PASS
+package_version=$extension_version
+netbird_version=$client_version
 boot_and_signed_feed=PASS
 dedicated_runtime_identity=PASS
 setup_key_enrollment=PASS
