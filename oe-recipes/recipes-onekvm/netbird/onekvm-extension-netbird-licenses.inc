@@ -35,7 +35,7 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/github.com/cenkalti/backoff/v4@v4.3.0/LICENSE;md5=1571d94433e3f3aa05267efd4dbea68b;spdx=MIT \
     file://pkg/mod/github.com/cespare/xxhash/v2@v2.3.0/LICENSE.txt;md5=802da049c92a99b4387d3f3d91b00fa9;spdx=MIT \
     file://pkg/mod/github.com/cilium/ebpf@v0.19.0/LICENSE;md5=011d5eef39494cc16bc0b1848fe42759;spdx=MIT \
-    file://pkg/mod/github.com/coder/websocket@v1.8.14/LICENSE.txt;md5=6be4dff96499e563e8b776f92bf18876;spdx=ISC \
+    file://pkg/mod/github.com/coder/websocket@v1.8.15/LICENSE.txt;md5=6be4dff96499e563e8b776f92bf18876;spdx=ISC \
     file://pkg/mod/github.com/coreos/go-iptables@v0.7.0/LICENSE;md5=19cbd64715b51267a47bf3750cc6a8a5;spdx=Apache-2.0 \
     file://pkg/mod/github.com/creack/pty@v1.1.24/LICENSE;md5=93958070863d769117fa33b129020050;spdx=MIT \
     file://pkg/mod/github.com/flynn/noise@v1.1.0/LICENSE;md5=1dc4e7f9b3fd35ee39d507e94280bdfb;spdx=BSD-3-Clause \
@@ -81,16 +81,12 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/github.com/netbirdio/go-nat@v0.0.0-20260821095157-6b2c8c5c74e8/LICENSE;md5=19cbd64715b51267a47bf3750cc6a8a5;spdx=Apache-2.0 \
     file://pkg/mod/github.com/netbirdio/ice/v4@v4.0.0-20261021152109-d0e5dfacb548/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/netbirdio/wireguard-go@v0.0.0-20261021152105-0de46b309cdb/LICENSE;md5=995598bc9de2b4c987c2cb87fc24f341;spdx=MIT \
-    file://pkg/mod/github.com/pion/dtls/v2@v2.2.10/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/dtls/v3@v3.0.9/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/logging@v0.2.4/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/mdns/v2@v2.0.7/LICENSE;md5=c25dca6f05d3d0d952c7fe9373c8b429;spdx=MIT \
     file://pkg/mod/github.com/pion/randutil@v0.1.0/LICENSE;md5=4ee97f4406cfe2dcd37ff5d90530e7a4;spdx=MIT \
-    file://pkg/mod/github.com/pion/stun/v2@v2.0.0/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/stun/v3@v3.1.0/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
-    file://pkg/mod/github.com/pion/transport/v2@v2.2.4/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/transport/v3@v3.1.1/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
-    file://pkg/mod/github.com/pion/turn/v3@v3.0.1/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pion/turn/v4@v4.1.1/LICENSE;md5=12de8687854578f9caf6a5b6a4775c25;spdx=MIT \
     file://pkg/mod/github.com/pkg/errors@v0.9.1/LICENSE;md5=6fe682a02df52c6653f33bd0f7126b5a;spdx=BSD-2-Clause \
     file://pkg/mod/github.com/pkg/sftp@v1.13.9/LICENSE;md5=452fc5cc5a9127a0e828d73423d45035;spdx=BSD-2-Clause \
@@ -119,20 +115,20 @@ LIC_FILES_CHKSUM += "\
     file://pkg/mod/go.uber.org/multierr@v1.11.0/LICENSE.txt;md5=721ac51ede11efb667ff53a866be23c4;spdx=MIT \
     file://pkg/mod/go.uber.org/zap@v1.27.0/LICENSE;md5=5e8153e456a82529ea845e0d511abb69;spdx=MIT \
     file://pkg/mod/go.yaml.in/yaml/v2@v2.4.3/LICENSE;md5=e3fc50a88d0a364313df4b21ef20c29e;spdx=Apache-2.0 \
-    file://pkg/mod/golang.org/x/crypto@v0.55.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
+    file://pkg/mod/golang.org/x/crypto@v0.57.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
     file://pkg/mod/golang.org/x/exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
-    file://pkg/mod/golang.org/x/net@v0.58.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
+    file://pkg/mod/golang.org/x/net@v0.60.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
     file://pkg/mod/golang.org/x/oauth2@v0.36.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
     file://pkg/mod/golang.org/x/sync@v0.23.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
-    file://pkg/mod/golang.org/x/sys@v0.47.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
-    file://pkg/mod/golang.org/x/term@v0.45.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
-    file://pkg/mod/golang.org/x/text@v0.41.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
+    file://pkg/mod/golang.org/x/sys@v0.48.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
+    file://pkg/mod/golang.org/x/term@v0.46.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
+    file://pkg/mod/golang.org/x/text@v0.42.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
     file://pkg/mod/golang.org/x/time@v0.15.0/LICENSE;md5=7998cb338f82d15c0eff93b7004d272a;spdx=BSD-3-Clause \
     file://pkg/mod/golang.zx2c4.com/wireguard/wgctrl@v0.0.0-20241231184526-a9ab2273dd10/LICENSE.md;md5=08ed34e302cb7fd009e7dc3bbf854105;spdx=MIT \
-    file://pkg/mod/google.golang.org/genproto/googleapis/api@v0.0.0-20260319201613-d00831a3d3e7/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
-    file://pkg/mod/google.golang.org/genproto/googleapis/rpc@v0.0.0-20260401024825-9d38bb4040a9/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
-    file://pkg/mod/google.golang.org/grpc@v1.80.0/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
-    file://pkg/mod/google.golang.org/protobuf@v1.36.11/LICENSE;md5=02d4002e9171d41a8fad93aa7faf3956;spdx=BSD-3-Clause \
+    file://pkg/mod/google.golang.org/genproto/googleapis/api@v0.0.0-20260817212433-ac3dfec99bb1/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
+    file://pkg/mod/google.golang.org/genproto/googleapis/rpc@v0.0.0-20260817212433-ac3dfec99bb1/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
+    file://pkg/mod/google.golang.org/grpc@v1.85.0/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57;spdx=Apache-2.0 \
+    file://pkg/mod/google.golang.org/protobuf@v1.36.12/LICENSE;md5=02d4002e9171d41a8fad93aa7faf3956;spdx=BSD-3-Clause \
     file://pkg/mod/gopkg.in/yaml.v3@v3.0.1/LICENSE;md5=3c91c17266710e16afdbb2b6d15c761c;spdx=Apache-2.0 \
     file://pkg/mod/gvisor.dev/gvisor@v0.0.0-20260219192049-0f2374377e89/LICENSE;md5=e566fe37b81dd469e93876dc021ca01c;spdx=Apache-2.0 \
     file://pkg/mod/rsc.io/qr@v0.2.0/LICENSE;md5=5d4950ecb7b26d2c5e4e7b4e0dd74707;spdx=BSD-3-Clause \
