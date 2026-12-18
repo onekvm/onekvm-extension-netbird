@@ -10,7 +10,7 @@ LIC_FILES_CHKSUM = "\
 "
 PR = "r12"
 
-NETBIRD_VERSION = "0.84.1"
+NETBIRD_VERSION = "0.85.2"
 GO_IMPORT = "github.com/netbirdio/netbird"
 GO_INSTALL = "${GO_IMPORT}/client"
 GO_EXTRA_LDFLAGS += "-X ${GO_IMPORT}/version.version=${NETBIRD_VERSION}"
@@ -25,7 +25,7 @@ SRC_URI = "\
     file://0002-Keep-updater-result-handling-in-the-installer-direct.patch;patchdir=src/github.com/netbirdio/netbird \
 "
 SRCREV_extension = "${ONEKVM_COMPONENT_SRCREV}"
-SRCREV_upstream = "c3cbccca7ec0cf3bfc0326f45d33a7684e70a07f"
+SRCREV_upstream = "4e4ed365f7691babb7a44d5d5be85a70784ea8a9"
 SRCREV_FORMAT = "${@'upstream' if not d.getVar('ONEKVM_EXTENSION_GIT_SRC').strip() else 'extension_upstream'}"
 S = "${UNPACKDIR}/extension"
 
