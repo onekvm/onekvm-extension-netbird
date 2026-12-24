@@ -113,6 +113,8 @@ jobs:
           body: |
             This pull request was opened by the daily NetBird release check.
 
+            The upstream release notes are https://github.com/netbirdio/netbird/releases/tag/v${{ needs.check.outputs.version }}.
+
             It updates the recipe filename and source revision. Both packages and the test server follow the pinned NetBird release.
 
             Review the generated Go module and license changes and verify the package builds before merging.
