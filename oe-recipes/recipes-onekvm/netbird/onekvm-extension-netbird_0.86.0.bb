@@ -28,7 +28,7 @@ SRC_URI = "\
     file://0002-Keep-updater-result-handling-in-the-installer-direct.patch;patchdir=src/github.com/netbirdio/netbird \
 "
 SRCREV_extension = "${ONEKVM_COMPONENT_SRCREV}"
-SRCREV_upstream = "4e4ed365f7691babb7a44d5d5be85a70784ea8a9"
+SRCREV_upstream = "238c80ebf915cd3492dd06eac0d2db18592d8590"
 SRCREV_FORMAT = "${@'upstream' if not d.getVar('ONEKVM_EXTENSION_GIT_SRC').strip() else 'extension_upstream'}"
 S = "${UNPACKDIR}/extension"
 
